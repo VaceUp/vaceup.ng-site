@@ -1,5 +1,33 @@
 # VaceUp Project Memory
 
+## 2026-11-30 — Adult mobile release starts at sign-in and packages APK plus AAB
+
+**Decision**
+- The adult VaceUp mobile app opens at sign-in; it has no public website landing page and does not include the Kids Academy experience.
+- Every Android release must provide both an installable APK for device testing and an AAB for Google Play Console.
+
+**Changed**
+- `mobile/src/app/index.tsx` now redirects the launcher to `/login`; the existing auth guard still forwards valid sessions to the workspace.
+- `mobile/app.json` now uses version `1.0.2` and Android version code `3`.
+- `.github/workflows/mobile-android.yml` now uses Node 22 and builds, uploads and releases both APK and AAB files.
+- `mobile/README.md` documents the adult-only scope, sign-in entry and both Android artifacts.
+- Verification: typecheck passed, 8 Jest tests passed, Android Metro bundle export passed, Expo config parsed, workflow YAML parsed, and the no-emoji scan passed. Direct ESLint reported existing hook-rule errors in unrelated screens.
+
+**Open**
+- Wait for the pushed GitHub Actions run to finish, then download and device-test the APK and upload the AAB to Play Console when store credentials are available.
+
+## 2026-11-29 — Straep Day 2 discovery reel
+
+**Decision**
+- Build the social reel around the difficulty of getting discovered and use populated, real Straep screens for the demonstration. Feature the Discover Brands page and keep empty marketplace states out of the video.
+
+**Changed**
+- Created the editable vertical Remotion reel and cover under `artifacts/straep-day-2`, with animated workshop stills, Nigerian English narration, timed captions, and the live brand directory, an Inksavvy post, and its brand page.
+- Verified the Discover Brands shot in Studio and confirmed playback advanced without a preview error.
+
+**Open**
+- The live market had no published product listings during capture, so the reel shows an existing brand post. A product-listing shot can be added once one is published.
+
 ## 2026-11-27 — Kids admissions added to the shared admin dashboard
 
 **Decision**

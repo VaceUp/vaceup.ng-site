@@ -10,14 +10,14 @@ permissions:
   contents: write
 
 jobs:
-  apk:
+  android:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
 
@@ -34,21 +34,25 @@ jobs:
         working-directory: mobile
         run: npx expo prebuild -p android --no-install
 
-      - name: Build the release APK
+      - name: Build the release APK and AAB
         working-directory: mobile/android
-        run: ./gradlew assembleRelease --console=plain
+        run: ./gradlew assembleRelease bundleRelease --console=plain
 
-      - name: Upload the APK artifact
+      - name: Upload Android release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vaceup-release-apk
-          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          name: vaceup-release-android
+          path: |
+            mobile/android/app/build/outputs/apk/release/app-release.apk
+            mobile/android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
-      - name: Attach the APK to a rolling prerelease
+      - name: Attach APK and AAB to a rolling prerelease
         uses: softprops/action-gh-release@v2
         with:
           tag_name: mobile-v${{ github.run_number }}
-          name: VaceUp mobile APK build ${{ github.run_number }}
+          name: VaceUp mobile Android build ${{ github.run_number }}
           prerelease: true
-          files: mobile/android/app/build/outputs/apk/release/app-release.apk
+          files: |
+            mobile/android/app/build/outputs/apk/release/app-release.apk
+            mobile/android/app/build/outputs/bundle/release/app-release.aab

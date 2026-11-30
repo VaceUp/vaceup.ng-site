@@ -3,7 +3,8 @@
 Expo (TypeScript) app for VaceUp Digital Academy learners: sign in, browse and
 enroll in courses, complete lessons, read notifications, and open the
 community-challenge portal with an access code. One codebase for Android and
-iOS, sharing the exact backend contract the web client uses.
+iOS, sharing the exact backend contract the web client uses. This is the adult
+academy app; Kids Academy has its own web experience and is not included here.
 
 ## Stack
 
@@ -45,6 +46,11 @@ The API base URL comes from `app.json` -> `expo.extra.apiBaseUrl`
 (default `https://api.vaceup.ng/api/v1`). For local backend testing:
 `EXPO_PUBLIC_API_URL=http://<your-lan-ip>:8000/api/v1 npx expo start`.
 
+The root route opens the sign-in screen. People without an account can use the
+registration link there; an existing session is forwarded to the learner or
+tutor workspace by the auth guard. There is no public website landing page in
+the mobile app.
+
 ## Production builds (Android + iOS)
 
 ```sh
@@ -55,6 +61,16 @@ eas build -p android --profile production   # produces the Play Store .aab
 eas build -p ios --profile production       # requires Apple Developer access; produces the .ipa
 eas submit -p android    # or upload manually to Play Console
 ```
+
+Every push to `master` that changes `mobile/` also runs
+`.github/workflows/mobile-android.yml`. The workflow publishes both files in a
+GitHub prerelease and as one Actions artifact:
+
+- `app-release.apk` — install directly on an Android device for testing.
+- `app-release.aab` — upload to Google Play Console; it is not installed
+  directly on a device.
+
+The Android version code is incremented in `app.json` for each store release.
 
 Push notifications: after `eas init`, the Expo push token is captured on the
 Home screen (`src/lib/notifications.ts`); a backend endpoint to store tokens

@@ -1,5 +1,17 @@
 # VaceUp Project Memory
 
+## 2026-12-01 — Adult mobile release artifacts downloaded
+
+**Decision**
+- The completed adult mobile release is the Android `1.0.2` build from GitHub release `mobile-v9`.
+
+**Changed**
+- Downloaded the published APK and AAB into `C:\Users\USER\Downloads` as `VaceUp-Mobile-1.0.2.apk` and `VaceUp-Mobile-1.0.2.aab`.
+- Verified the local files match the published byte sizes: APK 103,159,680 bytes and AAB 74,773,617 bytes.
+
+**Open**
+- Install and smoke-test the APK on an Android device; upload the AAB to Google Play Console when ready.
+
 ## 2026-11-30 — Adult mobile release starts at sign-in and packages APK plus AAB
 
 **Decision**

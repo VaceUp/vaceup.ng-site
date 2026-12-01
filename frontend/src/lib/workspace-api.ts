@@ -1,6 +1,7 @@
 import { api } from './api';
 
 export interface WorkspaceCourse {
+  intake_id?: number | null;
   id: number; title: string; slug: string; description: string; instructor_name: string;
   category_name: string; thumbnail: string | null; image_url: string; is_published: boolean;
   level: string; duration: string; lesson_count: number | null; enrollment_id: number | null;
@@ -24,12 +25,21 @@ export interface WorkspaceTask { kind: string; label: string; count: number; hre
 export interface WorkspaceApplication {
   id: number; course: number; course_title: string; course_slug: string;
   price: string; reviewed_at: string | null;
+  status?: string; intake?: number | null; intake_title?: string | null; starts_on?: string | null;
 }
+export interface WorkspaceAdmission {
+  id: number; course: number; course_title: string; course_slug: string; intake: number; intake_title: string;
+  starts_on: string; ends_on: string; status: 'interested' | 'payment_pending' | 'paid' | 'closed';
+  price: string; enrolled: boolean; installment_number: 1 | 2 | null;
+}
+export const workspaceCheckout = (course: number, intake?: number | null, installment = 1) =>
+  `/dashboard/checkout/?course_id=${course}${intake ? `&intake=${intake}` : ''}${installment === 2 ? '&installment=2' : ''}`;
 export interface WorkspaceOverview {
   role: 'student' | 'instructor'; counts: Record<string, number>;
   recent_courses: WorkspaceCourse[]; upcoming_classes: WorkspaceClass[];
   agenda: WorkspaceAgendaItem[]; tasks: WorkspaceTask[];
   approved_applications: WorkspaceApplication[]; updated_at: string;
+  pending_applications?: WorkspaceApplication[];
 }
 export interface WorkspaceLesson {
   id: number; title: string; content: string; duration_seconds: number;

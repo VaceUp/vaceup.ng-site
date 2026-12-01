@@ -14,6 +14,7 @@ from apps.courses.models import Category, Course, Module, Lesson
 from apps.enrollment.models import Enrollment, LessonProgress
 from apps.liveclasses.models import LiveClass, Attendance
 from apps.payments.models import Payment
+from apps.website.models import AcademyIntake, CohortRegistration
 
 
 class WorkspaceTests(APITestCase):
@@ -41,8 +42,38 @@ class WorkspaceTests(APITestCase):
 
     def test_authentication_required(self):
         self.client.force_authenticate(None)
-        for path in ("overview/", "courses/", f"courses/{self.course.pk}/", "payments/"):
+        for path in ("overview/", "courses/", f"courses/{self.course.pk}/", "payments/", "admissions/"):
             self.assertEqual(self.client.get(f"/api/v1/dashboard/{path}").status_code, 401)
+
+    def test_admissions_restore_guest_interest_and_show_only_the_owners_records(self):
+        today = timezone.localdate()
+        intake = AcademyIntake.objects.create(title="January admission", starts_on=today + timedelta(days=10),
+            ends_on=today + timedelta(days=90), is_active=True, all_courses=True)
+        guest = CohortRegistration.objects.create(intake=intake, course=self.foreign,
+            email=self.student.email.upper(), full_name="Learner", phone="08012345678")
+        CohortRegistration.objects.create(intake=intake, course=self.course, user=self.other,
+            email=self.student.email, full_name="Other learner", phone="08012345678")
+        url = "/api/v1/dashboard/admissions/"
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual([row["id"] for row in response.data["results"]], [guest.pk])
+        self.assertEqual(response.data["results"][0]["starts_on"], intake.starts_on.isoformat())
+        self.assertEqual(response.data["results"][0]["installment_number"], 1)
+        self.assertFalse(Enrollment.objects.filter(student=self.student, course=self.foreign).exists())
+        self.client.force_authenticate(self.tutor)
+        self.assertEqual(self.client.get(url).data["results"], [])
+
+    def test_submitted_application_keeps_the_cohort_in_my_courses(self):
+        today = timezone.localdate()
+        intake = AcademyIntake.objects.create(title="Next admission", starts_on=today,
+            ends_on=today + timedelta(days=90), is_active=True, all_courses=True)
+        application = Application.objects.create(student=self.student, course=self.foreign, intake=intake)
+        overview = self.client.get("/api/v1/dashboard/overview/").data
+        self.assertEqual(overview["pending_applications"][0]["intake"], intake.pk)
+        rows = self.client.get("/api/v1/dashboard/applications/?include_pending=1").data["results"]
+        self.assertEqual([(row["id"], row["status"], row["intake"]) for row in rows],
+                         [(application.pk, "submitted", intake.pk)])
 
     def test_private_responses_are_not_shared_cacheable(self):
         for path in ("overview/", "courses/", f"courses/{self.course.pk}/", "payments/"):

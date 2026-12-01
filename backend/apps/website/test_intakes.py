@@ -27,6 +27,27 @@ class IntakeTests(TestCase):
         values.update(kwargs)
         return AcademyIntake.objects.create(**values)
 
+    @patch("apps.website.intakes.timezone.localdate", return_value=date(2027, 2, 1))
+    def test_account_registration_uses_signed_in_email_and_guest_retry_cannot_detach_it(self, _today):
+        student = get_user_model().objects.create_user(email="student@example.test", is_active=True)
+        row = self.intake()
+        url = f"/api/v1/website/intakes/{row.pk}/register/"
+        payload = {"full_name": "Test Student", "email": "someone@example.test", "phone": "08012345678",
+                   "course": self.course.pk, "payment_preference": "pay_now"}
+        self.client.force_authenticate(student)
+        response = self.client.post(url, payload, format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["payment_url"], f"/dashboard/checkout/?course_id={self.course.pk}&intake={row.pk}")
+        registration = row.cohort_registrations.get()
+        self.assertEqual(registration.user_id, student.pk)
+        self.assertEqual(registration.email, student.email)
+        self.client.force_authenticate(None)
+        retry = self.client.post(url, {**payload, "email": student.email, "payment_preference": "pay_later"}, format="json")
+        self.assertEqual(retry.status_code, 200, retry.data)
+        registration.refresh_from_db()
+        self.assertEqual(registration.user_id, student.pk)
+        self.assertEqual(registration.status, "payment_pending")
+
     def test_february_advertises_april_not_ongoing_january(self):
         self.intake(month=1)
         april = self.intake(month=4)

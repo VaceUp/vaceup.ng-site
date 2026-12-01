@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, CalendarDays, CheckCircle2, Clock3, UsersRound } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import type { AcademyIntake } from '@/lib/website-api';
 import { Modal } from '@/components/ui/Modal';
 
@@ -33,6 +34,7 @@ function admissionTitle(value: string) {
 const blankForm = (): FormValues => ({ full_name: '', email: '', phone: '', consent_reminders: true });
 
 export default function IntakesPage() {
+  const { user } = useAuth();
   const [rows, setRows] = useState<AcademyIntake[]>([]);
   const [selected, setSelected] = useState<AcademyIntake | null>(null);
   const [selectedCourse, setSelectedCourse] = useState<CourseOption | null>(null);
@@ -55,7 +57,9 @@ export default function IntakesPage() {
   const selectedCourses = useMemo<CourseOption[]>(() => (selected?.available_courses || []) as CourseOption[], [selected]);
 
   function openCohort(intake: AcademyIntake) {
-    setSelected(intake); setSelectedCourse(null); setStep('courses'); setForm(blankForm()); setPreference('pay_later'); setResult(null); setMessage(''); setError('');
+    setSelected(intake); setSelectedCourse(null); setStep('courses');
+    setForm(user?.role === 'student' ? { ...blankForm(), full_name: user.full_name, email: user.email, phone: user.phone_number ?? '' } : blankForm());
+    setPreference('pay_later'); setResult(null); setMessage(''); setError('');
   }
 
   function closeCohort() {
@@ -79,7 +83,7 @@ export default function IntakesPage() {
       const response = await api.request<RegistrationResult>(`/website/intakes/${selected.id}/register/`, {
         method: 'POST',
         body: JSON.stringify({ ...form, course: selectedCourse.id, payment_preference: preference }),
-      }, false);
+      }, user?.role === 'student');
       setResult(response); setMessage(response.detail || 'Your registration has been recorded.');
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'We could not save your registration. Please try again.');
@@ -93,7 +97,7 @@ export default function IntakesPage() {
     try {
       await api.request(`/website/intakes/${selected.id}/waitlist/`, {
         method: 'POST',
-        body: JSON.stringify({ ...form, preferred_course: selectedCourse.id }),
+        body: JSON.stringify({ ...form, email: user?.role === 'student' ? user.email : form.email, preferred_course: selectedCourse.id }),
       }, false);
       setMessage('You are on the waitlist. We will email you if a place opens.'); setForm(blankForm());
     } catch (reason) {
@@ -105,7 +109,7 @@ export default function IntakesPage() {
     <header className="max-w-3xl space-y-5">
       <p className="text-sm font-semibold uppercase tracking-[0.18em] text-content-muted">Academy admissions</p>
       <h1 className="text-4xl font-black tracking-tight text-content sm:text-5xl">Choose your course and start date.</h1>
-      <p className="max-w-2xl text-lg leading-8 text-content-secondary">Explore every academy admission window for the year, choose a course, and register your interest. You can pay now or reserve your place while you plan.</p>
+      <p className="max-w-2xl text-lg leading-8 text-content-secondary">Explore academy admission dates, choose a course, and save your interest. You can pay now or return to your registration later.</p>
     </header>
 
     {loading ? <p role="status">Loading admissions calendar...</p> : error && !rows.length ? <div role="alert" className="rounded-2xl border border-red-500/40 bg-red-50 p-4 text-red-900">{error}</div> : <section className="grid gap-5 md:grid-cols-2" aria-label="Academy admissions">
@@ -124,11 +128,17 @@ export default function IntakesPage() {
         {(step === 'register' || step === 'waitlist') && <form className="mt-6 space-y-5" onSubmit={(event) => void (step === 'register' ? submitRegistration(event) : joinWaitlist(event))}>
           <button type="button" className="inline-flex items-center gap-2 text-sm font-semibold text-content-muted hover:text-content" onClick={() => setStep('courses')}><ArrowLeft aria-hidden="true" className="size-4" />Back to courses</button>
           <div className="rounded-2xl bg-surface-muted p-4"><p className="text-sm text-content-muted">Selected course</p><p className="mt-1 font-semibold text-content">{selectedCourse?.title}</p></div>
-          <div className="grid gap-4 sm:grid-cols-2"><label className="block text-sm font-semibold text-content">Full name<input required autoComplete="name" className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-3 font-normal" value={form.full_name} onChange={(event) => setForm({ ...form, full_name: event.target.value })} /></label><label className="block text-sm font-semibold text-content">Email<input required type="email" autoComplete="email" className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-3 font-normal" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label></div>
+          <div className="grid gap-4 sm:grid-cols-2"><label className="block text-sm font-semibold text-content">Full name<input required autoComplete="name" className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-3 font-normal" value={form.full_name} onChange={(event) => setForm({ ...form, full_name: event.target.value })} /></label><label className="block text-sm font-semibold text-content">{user?.role === 'student' ? 'Account email' : 'Email'}<input required type="email" autoComplete="email" className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-3 font-normal" value={user?.role === 'student' ? user.email : form.email} readOnly={user?.role === 'student'} onChange={(event) => setForm({ ...form, email: event.target.value })} /></label></div>
           <label className="block text-sm font-semibold text-content">Phone number<input required type="tel" autoComplete="tel" className="mt-2 w-full rounded-xl border border-line bg-surface px-3 py-3 font-normal" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /></label>
           {step === 'register' && <fieldset><legend className="text-sm font-semibold text-content">Payment preference</legend><div className="mt-2 grid gap-3 sm:grid-cols-2"><label className={`cursor-pointer rounded-xl border p-3 ${preference === 'pay_now' ? 'border-navy-950 bg-surface-muted' : 'border-line'}`}><input type="radio" name="payment_preference" className="mr-2" checked={preference === 'pay_now'} onChange={() => setPreference('pay_now')} />Pay now after registration</label><label className={`cursor-pointer rounded-xl border p-3 ${preference === 'pay_later' ? 'border-navy-950 bg-surface-muted' : 'border-line'}`}><input type="radio" name="payment_preference" className="mr-2" checked={preference === 'pay_later'} onChange={() => setPreference('pay_later')} />Pay later, keep me informed</label></div></fieldset>}
           <label className="flex items-start gap-3 text-sm text-content-secondary"><input type="checkbox" className="mt-1 size-4" checked={form.consent_reminders} onChange={(event) => setForm({ ...form, consent_reminders: event.target.checked })} /><span>Send me periodic admissions updates and a reminder for each class day. You can opt out from any email.</span></label>
-          {message && <div role="status" className="rounded-xl border border-emerald-600/40 bg-emerald-50 p-4 text-emerald-900"><div className="flex gap-2"><CheckCircle2 aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><p>{message}</p></div>{result?.payment_url && <Link className="mt-3 inline-flex font-semibold underline" href={result.payment_url}>Continue to application and payment <ArrowRight aria-hidden="true" className="ml-1 size-4" /></Link>}</div>}
+          {message && <div role="status" className="rounded-xl border border-emerald-600/40 bg-emerald-50 p-4 text-emerald-900"><div className="flex gap-2"><CheckCircle2 aria-hidden="true" className="mt-0.5 size-5 shrink-0" /><p>{message}</p></div>
+            {result && <div className="mt-3 flex flex-wrap gap-4">
+              {result.payment_url && user?.role === 'student' && <Link className="font-semibold underline" href={result.payment_url}>Continue to payment</Link>}
+              <Link className="font-semibold underline" href={user?.role === 'student' ? '/dashboard/courses/#my-admissions' : '/login/?next=%2Fdashboard%2Fcourses%2F'}>{user?.role === 'student' ? 'Open My Courses' : 'Sign in to view your registration'}</Link>
+              {user?.role !== 'student' && <Link className="font-semibold underline" href="/register/">Create an account with the email you used</Link>}
+            </div>}
+          </div>}
           {error && <p role="alert" className="rounded-xl border border-red-600/40 bg-red-50 p-4 text-red-900">{error}</p>}
           <button disabled={busy || Boolean(result)} className="w-full rounded-xl bg-navy-950 px-4 py-3 font-semibold text-white transition hover:bg-navy-800 disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-navy-950 focus:ring-offset-2" type="submit">{busy ? 'Saving...' : step === 'register' ? 'Register my interest' : 'Join waitlist'}</button>
         </form>}

@@ -6,7 +6,7 @@ import { ArrowRight, BookOpen, RefreshCw, AlertCircle } from 'lucide-react';
 import { Button, type ButtonProps } from '@/components/ui/Button';
 import { Card } from '@/components/ui/Card';
 import { cn } from '@/lib/utils';
-import { courseWorkspaceHref, progressPercent, webUrl, type WorkspaceCourse } from '@/lib/workspace-api';
+import { courseWorkspaceHref, progressPercent, webUrl, workspaceCheckout, type WorkspaceCourse } from '@/lib/workspace-api';
 import styles from './workspace.module.css';
 
 export { styles };
@@ -51,7 +51,7 @@ export function WorkspaceCourseCard({ course, instructor, featured = false }: { 
     <h2>{course.title}</h2><p className={styles.muted}>{instructor ? `${course.student_count ?? 0} enrolled students` : course.instructor_name}</p>
     <p className={styles.muted}>{course.lesson_count ?? 0} lessons{course.duration ? ` / ${course.duration}` : ''}</p>
     {!instructor && <WorkspaceProgress value={course.progress_percent} label={`Progress in ${course.title}`} />}
-    {!instructor && paymentDue && <p className={styles.muted}>Paid {course.paid_amount || '0'} of {course.total_fee}. Outstanding {course.outstanding_amount}. {course.access_restricted ? 'Access is paused until the balance is cleared.' : 'Keep your final installment before the final month.'} <WorkspaceLink href={`/checkout?course_id=${course.id}&installment=${course.payment_status === 'installment_due' ? '2' : '1'}`}>Pay now</WorkspaceLink></p>}
+    {!instructor && paymentDue && <p className={styles.muted}>Paid {course.paid_amount || '0'} of {course.total_fee}. Outstanding {course.outstanding_amount}. {course.access_restricted ? 'Access is paused until the balance is cleared.' : 'Keep your final installment before the final month.'} <WorkspaceLink href={workspaceCheckout(course.id, course.intake_id, course.payment_status === 'installment_due' ? 2 : 1)}>Pay now</WorkspaceLink></p>}
     {suspended ? <p className={styles.muted}>Access is suspended. Contact support to discuss your enrollment.</p> : <WorkspaceLink href={courseWorkspaceHref(course.id)} primary={featured}>{instructor ? 'View course content' : course.enrollment_status === 'completed' ? 'Review course' : 'Continue learning'}<ArrowRight className="size-4" aria-hidden="true" /></WorkspaceLink>}
     {instructor && <WorkspaceLink href={`/dashboard/content?course=${course.id}`}>Edit teaching content</WorkspaceLink>}
   </div></WorkspacePanel>;

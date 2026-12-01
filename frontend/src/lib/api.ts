@@ -272,8 +272,8 @@ class ApiClient {
     return this.request<Course>(`/courses/${id}/`);
   }
 
-  async enrollInCourse(courseId: string): Promise<Enrollment> {
-    return this.request<Enrollment>('/enrollments/', { method: 'POST', body: JSON.stringify({ course: courseId }) });
+  async enrollInCourse(courseId: string, intake?: number): Promise<Enrollment> {
+    return this.request<Enrollment>('/enrollments/', { method: 'POST', body: JSON.stringify({ course: courseId, intake }) });
   }
 
   async getMyEnrollments(): Promise<Enrollment[]> {

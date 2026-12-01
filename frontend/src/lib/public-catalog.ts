@@ -21,8 +21,9 @@ export function getPublicCourses(params: Record<string, string | number> = {}) {
 export function getPublicCourse(slug: string) { return api.request<CatalogCourse>(`/courses/${encodeURIComponent(slug)}/`, {}, false); }
 export async function getPublicCourseById(id: string) {
   const result = await getPublicCourses({ id });
-  if (!result.results[0]) throw new Error('This course is not available for enrollment. Please choose a published course.');
-  return result.results[0];
+  const course = result.results.find(row => String(row.id) === id);
+  if (!course) throw new Error('This course is not available for enrollment. Please choose a published course.');
+  return course;
 }
 export async function getCategories(): Promise<CatalogCategory[]> {
   const result: CatalogCategory[] = [];

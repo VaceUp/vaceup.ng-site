@@ -16,6 +16,7 @@ import json
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from rest_framework.exceptions import NotFound, ValidationError
 
@@ -44,13 +45,27 @@ def initialize_payment(*, student, course, expected_total=None, intake_id=None, 
     if not course.price or course.price <= 0:
         raise DomainError("This course is free — enrol directly, no payment.",
                           code="course_free")
-    intake = AcademyIntake.objects.select_for_update().filter(pk=intake_id, is_active=True, is_archived=False).first() if intake_id else None
+    intake = None
+    if intake_id is not None:
+        intake = AcademyIntake.objects.select_for_update().filter(pk=intake_id).first()
+        if intake is None or (installment_number == 1 and (
+            not intake.is_active or intake.is_archived or intake.ends_on < timezone.localdate()
+        )):
+            raise ValidationError("This admission is no longer open for checkout.")
     already = Enrollment.objects.filter(student=student, course=course, intake=intake).exists()
     if already and (installment_number != 2 or not course.installment_eligible):
         raise AlreadyExists("You are already enrolled in this course.")
 
     if installment_number == 2 and not course.installment_eligible:
         raise ValidationError("This course does not support installment payments.")
+    if installment_number == 2:
+        verified = Payment.objects.filter(student=student, course=course, intake=intake,
+                                          status=Payment.Status.SUCCESS, installment_total=2)
+        if not verified.filter(installment_number=1).exists():
+            raise ValidationError("The first installment must be verified for this admission before paying the balance.")
+        final = verified.filter(installment_number=2).first()
+        if final:
+            return final
     amount = course.price
     total_installments = 1
     if course.installment_eligible:
@@ -58,7 +73,7 @@ def initialize_payment(*, student, course, expected_total=None, intake_id=None, 
         amount = course.installment_first_amount if installment_number == 1 else course.installment_final_amount
         if amount <= 0:
             raise ValidationError("Installment terms are not configured for this course. Contact admissions.")
-    if intake:
+    if intake and installment_number == 1:
         _capacity_check(course=course, intake=intake, student=student)
     _check_quote(amount, expected_total)
     return _initialize_order(student, [(course, amount)], intake=intake, installment_number=installment_number, installment_total=total_installments)
@@ -317,7 +332,7 @@ def _grant_enrollments_for_payment(payment):
             intake=payment.intake,
             course=course,
             email__iexact=payment.student.email,
-        ).update(
+        ).exclude(status=CohortRegistration.Status.CLOSED).filter(Q(user=payment.student) | Q(user__isnull=True)).update(
             user=payment.student,
             status=CohortRegistration.Status.PAID,
             paid_at=payment.paid_at or timezone.now(),

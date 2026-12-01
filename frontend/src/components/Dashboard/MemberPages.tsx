@@ -6,13 +6,14 @@ import { ArrowRight, BookOpen, CalendarDays, ClipboardList, ListChecks, Search, 
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspaceResource } from '@/lib/use-workspace-resource';
-import { formatWorkspaceDate, type WorkspaceAgendaItem, type WorkspaceApplication, type WorkspaceCourse, type WorkspaceOverview, type WorkspacePage, type WorkspacePayment, type WorkspaceStudent, type WorkspaceCertificate } from '@/lib/workspace-api';
+import { formatWorkspaceDate, workspaceCheckout, type WorkspaceAgendaItem, type WorkspaceApplication, type WorkspaceCourse, type WorkspaceOverview, type WorkspacePage, type WorkspacePayment, type WorkspaceStudent, type WorkspaceCertificate } from '@/lib/workspace-api';
 import { formatPrice, getCategories, type CatalogCategory, type CatalogCourse } from '@/lib/public-catalog';
 import { getTutorSignature, removeTutorSignature, saveTutorSignature, signatureFileError, signatureUpdatedLabel, SIGNATURE_ACCEPT, type TutorSignature } from '@/lib/certificate-api';
 import { downloadApiFile } from '@/lib/api-pages';
 import { Avatar } from '@/components/ui/Avatar';
 import { useWorkspaceTheme } from './MemberShell';
 import { WorkspaceHeading, WorkspacePanel, WorkspaceEmpty, WorkspaceFeedback, WorkspaceRefresh, WorkspaceLink, WorkspaceButton, WorkspaceCourseCard, WorkspacePagination, WorkspaceProgress, styles } from './WorkspaceUI';
+import { StudentAdmissions, admissionDate, portalCourse } from './StudentAdmissions';
 
 function AcceptedCourses({ applications, heading }: { applications: WorkspaceApplication[]; heading?: string }) {
   if (!applications.length) return null;
@@ -22,11 +23,20 @@ function AcceptedCourses({ applications, heading }: { applications: WorkspaceApp
     <p className={styles.muted}>The academy accepted your application. Complete the course payment to unlock your lessons and live classes.</p>
     <ul className={styles.list}>{applications.map((application) => <li key={application.id}>
       <div className={styles.row}>
-        <div><h3>{application.course_title}</h3><p className={styles.muted}>Tuition {formatPrice(application.price)}{application.reviewed_at ? ` / accepted ${formatWorkspaceDate(application.reviewed_at)}` : ''}</p></div>
-        <WorkspaceLink href={`/checkout?course_id=${application.course}`} primary>Pay and enroll<ArrowRight className="size-4" aria-hidden="true" /></WorkspaceLink>
+        <div><h3>{application.course_title}</h3><p className={styles.muted}>Tuition {formatPrice(application.price)}{application.reviewed_at ? ` / accepted ${formatWorkspaceDate(application.reviewed_at)}` : ''}</p>{application.intake_title && <p>{application.intake_title}{application.starts_on && ` · Starts ${admissionDate(application.starts_on)}`}</p>}</div>
+        <WorkspaceLink href={workspaceCheckout(application.course, application.intake)} primary>Pay and enroll<ArrowRight className="size-4" aria-hidden="true" /></WorkspaceLink>
       </div>
     </li>)}</ul>
   </WorkspacePanel>;
+}
+
+function PendingApplications({ rows }: { rows: WorkspaceApplication[] }) {
+  if (!rows.length) return null;
+  return <WorkspacePanel><h2>Applications awaiting review</h2>
+    <ul className={styles.records}>{rows.map(row => <li key={row.id} className={styles.record}>
+      <div><h3>{row.course_title}</h3>{row.intake_title && <p>{row.intake_title}{row.starts_on && ` · Starts ${admissionDate(row.starts_on)}`}</p>}</div>
+      <span className={styles.badge}>{row.status === 'under_review' ? 'Under review' : 'Submitted'}</span>
+    </li>)}</ul></WorkspacePanel>;
 }
 
 export function MemberOverview() {
@@ -40,7 +50,8 @@ export function MemberOverview() {
       description={instructor ? 'Your courses, learners and upcoming sessions, in one place.' : 'Pick up a lesson, check your next class, and see the progress you have earned.'}
       action={<WorkspaceRefresh loading={resource.loading} onRefresh={resource.refresh} />} />
     <WorkspaceFeedback {...resource} hasData={!!data} onRetry={resource.refresh} />
-    {data && <><AcceptedCourses applications={data.approved_applications ?? []} heading="Finish your enrollment" /><dl className={styles.stats}>{metrics.map(([key, label]) => <div className={styles.stat} key={key}><dt>{label}</dt><dd>{data.counts[key] ?? 0}</dd></div>)}</dl>
+    <StudentAdmissions overview />
+    {data && <><PendingApplications rows={data.pending_applications ?? []} /><AcceptedCourses applications={data.approved_applications ?? []} heading="Finish your enrollment" /><dl className={styles.stats}>{metrics.map(([key, label]) => <div className={styles.stat} key={key}><dt>{label}</dt><dd>{data.counts[key] ?? 0}</dd></div>)}</dl>
       {data.tasks.some(task => task.count > 0) && <ul className={styles.taskRow} aria-label="Work waiting for you">{data.tasks.filter(task => task.count > 0).map(task =>
         <li key={task.kind}><Link href={task.href} className={styles.task}><strong>{task.count}</strong><span>{task.label}</span><ArrowRight aria-hidden="true" /></Link></li>)}</ul>}
       <div className={styles.split}><section className={styles.stack} aria-label="Your courses"><div className={styles.row}><h2>{instructor ? 'Your teaching' : 'Continue learning'}</h2><WorkspaceLink href="/dashboard/courses">All courses<ArrowRight aria-hidden="true" /></WorkspaceLink></div>
@@ -66,14 +77,16 @@ export function MemberCourses() {
   const [search, setSearch] = useState('');
   const [query, setQuery] = useState('');
   const resource = useWorkspaceResource<WorkspacePage<WorkspaceCourse>>(`/dashboard/courses/?page=${page}&search=${encodeURIComponent(query)}`);
-  const accepted = useWorkspaceResource<WorkspacePage<WorkspaceApplication>>(student ? '/dashboard/applications/' : null);
-  return <><WorkspaceHeading title="My courses" description={user?.role === 'instructor' ? 'Review the courses you teach, including unpublished drafts.' : 'Your enrollments, accepted applications and progress. Open a course to continue its lessons.'} action={<div className={styles.row}><WorkspaceRefresh loading={resource.loading} onRefresh={() => { resource.refresh(); accepted.refresh(); }} />{student && <WorkspaceLink href="/dashboard/explore">Explore courses</WorkspaceLink>}</div>} />
+  const accepted = useWorkspaceResource<WorkspacePage<WorkspaceApplication>>(student ? '/dashboard/applications/?include_pending=1' : null);
+  return <><WorkspaceHeading title="My courses" description={user?.role === 'instructor' ? 'Review the courses you teach, including unpublished drafts.' : 'See saved admissions, applications, and courses you can open.'} action={<div className={styles.row}><WorkspaceRefresh loading={resource.loading} onRefresh={() => { resource.refresh(); accepted.refresh(); }} />{student && <WorkspaceLink href="/dashboard/explore">Explore courses</WorkspaceLink>}</div>} />
     <WorkspaceFeedback {...accepted} hasData={!!accepted.data} onRetry={accepted.refresh} />
-    {accepted.data && <AcceptedCourses applications={accepted.data.results} heading="Applications waiting for payment" />}
+    <StudentAdmissions />
+    {accepted.data && <><PendingApplications rows={accepted.data.results.filter(row => !!row.status && row.status !== 'approved')} />
+      <AcceptedCourses applications={accepted.data.results.filter(row => !row.status || row.status === 'approved')} heading="Applications waiting for payment" /></>}
     <form className={styles.filters} onSubmit={event => { event.preventDefault(); setPage(1); setQuery(search.trim()); }}><label className={styles.field}>Search your courses<input value={search} onChange={event => setSearch(event.target.value)} type="search" /></label><WorkspaceButton type="submit">Search</WorkspaceButton></form>
     <WorkspaceFeedback {...resource} hasData={!!resource.data} onRetry={resource.refresh} />
-    {resource.data && <>{resource.data.results.length ? <div className={styles.courseGrid}>{resource.data.results.map(course => <WorkspaceCourseCard key={course.id} course={course} instructor={user?.role === 'instructor'} />)}</div> : <WorkspaceEmpty title={query ? 'No matching courses' : accepted.data?.results.length ? 'Your enrollment unlocks after payment' : 'No courses yet'} action={!query && user?.role === 'student' && <WorkspaceLink href="/dashboard/explore">Explore courses</WorkspaceLink>}>{query ? 'Try a different title or clear your search.' : user?.role === 'instructor' ? 'Ask your academy administrator to assign your teaching courses.' : accepted.data?.results.length ? 'Complete the payment above and your course will appear here automatically.' : 'Browse the catalogue and apply for a course to get started.'}</WorkspaceEmpty>}
-    <WorkspacePagination page={page} count={resource.data.count} hasNext={!!resource.data.next} loading={resource.loading} onPage={setPage} /></>}
+    {resource.data && <>{resource.data.results.length ? <div className={styles.courseGrid}>{resource.data.results.map(course => <WorkspaceCourseCard key={course.id} course={course} instructor={user?.role === 'instructor'} />)}</div> : <WorkspaceEmpty title={query ? 'No matching courses' : 'No enrolled courses yet'} action={!query && student && <WorkspaceLink href="/dashboard/explore">Explore courses</WorkspaceLink>}>{query ? 'Try a different title or clear your search.' : student ? 'Saved admissions appear in My admissions. Courses you can open will appear here.' : 'Ask your academy administrator to assign your teaching courses.'}</WorkspaceEmpty>}
+    {(page > 1 || resource.data.next) && <WorkspacePagination page={page} count={resource.data.count} hasNext={!!resource.data.next} loading={resource.loading} onPage={setPage} />}</>}
   </>;
 }
 
@@ -113,7 +126,7 @@ export function MemberExplore() {
         <h2>{course.title}</h2>
         <p className={styles.muted}>{course.instructor_name}{course.duration ? ` / ${course.duration}` : ''}</p>
         <p className={styles.price}>{formatPrice(course.price)}</p>
-        <WorkspaceLink href={`/course?slug=${encodeURIComponent(course.slug)}`}>View course<ArrowRight className="size-4" aria-hidden="true" /></WorkspaceLink>
+        <WorkspaceLink href={portalCourse(course.slug)}>View course<ArrowRight className="size-4" aria-hidden="true" /></WorkspaceLink>
       </div>
     </WorkspacePanel>)}</div> : <WorkspaceEmpty title={query || category ? 'No matching courses' : 'The catalogue is being updated'}>{query || category ? 'Try a different search or category.' : 'Published courses will appear here as soon as the academy opens them.'}</WorkspaceEmpty>}
     <WorkspacePagination page={page} count={resource.data.count} hasNext={!!resource.data.next} loading={resource.loading} onPage={setPage} /></>}

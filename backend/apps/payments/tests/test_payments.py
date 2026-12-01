@@ -2,16 +2,19 @@
 import hashlib
 import hmac
 import json
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.test import override_settings
+from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from apps.courses.models import Category, Course, Lesson, Module
 from apps.enrollment.models import Enrollment
 from apps.payments.models import Payment
+from apps.website.models import AcademyIntake, CohortRegistration
 
 User = get_user_model()
 
@@ -62,6 +65,46 @@ class PaymentTests(APITestCase):
             price=Decimal("0.00"), is_published=True)
 
     # --- initialize ---------------------------------------------------------
+    def test_admission_installments_keep_the_intake_and_require_verified_first_payment(self):
+        self.client.force_authenticate(self.student)
+        self.paid.installment_eligible = True
+        self.paid.installment_first_amount = Decimal("3000.00")
+        self.paid.installment_final_amount = Decimal("2000.00")
+        self.paid.save()
+        today = timezone.localdate()
+        intake = AcademyIntake.objects.create(title="Test admission", starts_on=today,
+            ends_on=today + timedelta(days=90), is_active=True, all_courses=True)
+        registration = CohortRegistration.objects.create(intake=intake, course=self.paid,
+            email=self.student.email, full_name="Test Student", phone="08012345678")
+        payload = {"course": self.paid.pk, "intake": intake.pk}
+        with patch("apps.payments.services.get_gateway", return_value=FakeGateway()) as gateway:
+            self.assertEqual(self.client.post(INIT, {**payload, "intake": intake.pk + 1000}, format="json").status_code, 400)
+            self.assertEqual(self.client.post(INIT, {**payload, "installment_number": 2}, format="json").status_code, 400)
+            gateway.assert_not_called()
+            first = self.client.post(INIT, {**payload, "expected_total": "3000.00"}, format="json")
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertFalse(Enrollment.objects.filter(student=self.student, intake=intake).exists())
+        with patch("apps.payments.services.get_gateway", return_value=FakeGateway(success_data(300000))):
+            result = self.client.post(VERIFY, {"reference": first.data["reference"]}, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertTrue(Enrollment.objects.filter(student=self.student, course=self.paid, intake=intake).exists())
+        registration.refresh_from_db()
+        self.assertEqual(registration.user_id, self.student.pk)
+        row = self.client.get("/api/v1/dashboard/admissions/").data["results"][0]
+        self.assertEqual(row["installment_number"], 2)
+        with patch("apps.payments.services.get_gateway", return_value=FakeGateway()):
+            final = self.client.post(INIT, {**payload, "installment_number": 2, "expected_total": "2000.00"}, format="json")
+        self.assertEqual(final.status_code, 201, final.data)
+        self.assertEqual(Payment.objects.get(reference=final.data["reference"]).intake_id, intake.pk)
+        with patch("apps.payments.services.get_gateway", return_value=FakeGateway(success_data(200000))):
+            result = self.client.post(VERIFY, {"reference": final.data["reference"]}, format="json")
+        self.assertEqual(result.status_code, 200, result.data)
+        self.assertIsNone(self.client.get("/api/v1/dashboard/admissions/").data["results"][0]["installment_number"])
+        with patch("apps.payments.services.get_gateway") as gateway:
+            repeated = self.client.post(INIT, {**payload, "installment_number": 2}, format="json")
+            gateway.assert_not_called()
+        self.assertEqual(repeated.data["reference"], final.data["reference"])
+
     def test_initialize_returns_authorization_url(self):
         self.client.force_authenticate(self.student)
         with patch("apps.payments.services.get_gateway",

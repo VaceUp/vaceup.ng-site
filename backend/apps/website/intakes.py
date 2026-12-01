@@ -2,6 +2,7 @@
 from urllib.parse import quote
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models import Q, Count
 from django.core.mail import EmailMultiAlternatives
 from django.utils import timezone
@@ -136,7 +137,10 @@ class IntakeViewSet(viewsets.ModelViewSet):
         if self._admin():
             return super().get_queryset()
         if self.action in ("list", "retrieve", "waitlist", "register"):
-            return AcademyIntake.objects.filter(is_active=True, is_archived=False, ends_on__gte=timezone.localdate()).prefetch_related("courses").order_by("starts_on", "pk")
+            rows = AcademyIntake.objects.filter(is_active=True, is_archived=False, ends_on__gte=timezone.localdate())
+            if self.action == "list" and (course := self.request.query_params.get("course")):
+                rows = rows.filter(Q(all_courses=True) | Q(courses__slug=course, courses__is_published=True)).distinct()
+            return rows.prefetch_related("courses").order_by("starts_on", "pk")
         return upcoming_intakes(self.request.query_params.get("course"))
 
     def get_serializer_class(self):
@@ -154,7 +158,14 @@ class IntakeViewSet(viewsets.ModelViewSet):
         intake = self.get_object()
         if not intake.is_active or intake.is_archived or intake.ends_on < timezone.localdate():
             return Response({"detail": "This admission is no longer accepting registrations."}, status=400)
-        serializer = CohortRegistrationSerializer(data=request.data)
+        user = request.user if (
+            request.user.is_authenticated and request.user.is_student
+            and request.user.is_active and request.user.can_access_adult
+        ) else None
+        payload = request.data.copy()
+        if user:
+            payload["email"] = user.email
+        serializer = CohortRegistrationSerializer(data=payload)
         serializer.is_valid(raise_exception=True)
         course = serializer.validated_data["course"]
         if not course.is_published or (not intake.all_courses and not intake.courses.filter(pk=course.pk).exists()):
@@ -162,15 +173,32 @@ class IntakeViewSet(viewsets.ModelViewSet):
         occupied = intake.enrollments.filter(course=course, status__in=("active", "completed")).count()
         if occupied >= intake.capacity_per_course:
             return Response({"detail": "This course is full for the selected admission. Join the waitlist instead."}, status=409)
-        user = request.user if request.user.is_authenticated and getattr(request.user, "is_student", False) else None
         preference = serializer.validated_data["payment_preference"]
         status_value = CohortRegistration.Status.PAYMENT_PENDING if preference == CohortRegistration.Preference.PAY_NOW else CohortRegistration.Status.INTERESTED
-        registration, created = CohortRegistration.objects.update_or_create(
-            intake=intake, email=serializer.validated_data["email"], course=course,
-            defaults={**serializer.validated_data, "user": user, "status": status_value, "next_interest_reminder_at": timezone.now()},
-        )
-        checkout_path = f"/checkout?course_id={course.id}&intake={intake.id}"
+        email = serializer.validated_data["email"]
+        with transaction.atomic():
+            registration, created = CohortRegistration.objects.select_for_update().get_or_create(
+                intake=intake, course=course, email=email,
+                defaults={**serializer.validated_data, "user": user, "status": status_value, "next_interest_reminder_at": timezone.now()},
+            )
+            claimed = bool(user and registration.user_id is None)
+            if user and registration.user_id not in (None, user.pk):
+                raise serializers.ValidationError({"detail": "This registration is already linked to an account. Contact admissions."})
+            if user and not created:
+                registration.user = user
+                fields = ["user", "updated_at"]
+                if registration.status in (CohortRegistration.Status.INTERESTED, CohortRegistration.Status.PAYMENT_PENDING):
+                    registration.payment_preference = preference
+                    registration.status = status_value
+                    registration.consent_reminders = serializer.validated_data.get("consent_reminders", registration.consent_reminders)
+                    fields.extend(["payment_preference", "status", "consent_reminders"])
+                registration.save(update_fields=fields)
+        checkout_path = f"/{'dashboard/' if user else ''}checkout/?course_id={course.id}&intake={intake.id}"
         payment_url = (checkout_path if user else f"/register?next={quote(checkout_path, safe='')}") if preference == CohortRegistration.Preference.PAY_NOW else ""
+        if user and registration.status in (CohortRegistration.Status.PAID, CohortRegistration.Status.CLOSED):
+            payment_url = ""
+        if not created and not claimed:
+            return Response({"detail": "Your admission registration is recorded.", "status": registration.status if user else status_value, "payment_url": payment_url, "email_sent": False})
         email_sent = False
         try:
             extra = f"\nTo continue to payment, open: {payment_url}" if payment_url else "\nWe will remind you before this admission begins so you can complete payment when you are ready."
@@ -182,7 +210,7 @@ class IntakeViewSet(viewsets.ModelViewSet):
             )
             message.attach_alternative(render_email(
                 title="Your admission registration is recorded",
-                text=f"Hello {registration.full_name},\n\nWe recorded your interest in **{course.title}** for **{intake.title}**.\n\n{('When you are ready, continue to application and payment.' if payment_url else 'We will send periodic reminders before the admission begins.')}\n\nYou can opt out from future reminders at any time.",
+                text=f"Hello {registration.full_name},\n\nWe recorded your interest in **{course.title}** for **{intake.title}**.\n\n{('When you are ready, continue to payment.' if payment_url else 'You can manage your registration from My Courses after signing in.')}\n\nYou can opt out from future reminders at any time.",
                 category="Academy admissions",
                 details=(("Admission", intake.title), ("Course", course.title), ("Dates", f"{intake.starts_on:%d %b %Y} - {intake.ends_on:%d %b %Y}")),
                 cta_label="Continue to payment" if payment_url else "View admissions calendar",

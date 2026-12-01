@@ -5,6 +5,7 @@ import logging
 from datetime import timedelta
 
 from django.db.models import Count, Exists, F, Min, OuterRef, Q, Subquery, Sum
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from django.utils.cache import patch_cache_control
@@ -23,6 +24,7 @@ from apps.enrollment.models import Enrollment, LessonProgress
 from apps.liveclasses.models import JOIN_GRACE, LiveClass
 from apps.payments import services as payment_services
 from apps.payments.models import Payment
+from apps.website.models import CohortRegistration
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +54,7 @@ def accessible_courses(user):
 
 class WorkspaceCourseSerializer(serializers.Serializer):
     id = serializers.IntegerField()
+    intake_id = serializers.IntegerField(allow_null=True)
     title = serializers.CharField()
     slug = serializers.CharField()
     description = serializers.CharField()
@@ -87,10 +90,10 @@ class WorkspaceCourseSerializer(serializers.Serializer):
         return "installment_due" if getattr(obj, "installment_eligible", False) else "payment_due"
 
     def get_payment_deadline(self, obj):
-        enrollment = getattr(obj, "_workspace_enrollment", None)
-        if not enrollment or not getattr(obj, "installment_eligible", False):
+        enrolled_at = getattr(obj, "workspace_enrolled_at", None)
+        if not enrolled_at or not getattr(obj, "installment_eligible", False):
             return None
-        return enrollment.enrolled_at + timedelta(days=max((obj.duration_months - 1), 0) * 30)
+        return enrolled_at + timedelta(days=max((obj.duration_months - 1), 0) * 30)
 
     def get_access_restricted(self, obj):
         deadline = self.get_payment_deadline(obj)
@@ -103,20 +106,25 @@ def workspace_courses(user):
     # Correlated counts avoid lesson x enrollment joins and per-card queries.
     lesson_count = (Lesson.objects.filter(module__course=OuterRef("pk"))
                     .order_by().values("module__course").annotate(n=Count("pk")).values("n"))
-    mine = Enrollment.objects.filter(student=user, course=OuterRef("pk"))
-    paid = Payment.objects.filter(student=user, course=OuterRef("pk"), status=Payment.Status.SUCCESS).order_by().values("course").annotate(total=Sum("amount")).values("total")
+    mine = Enrollment.objects.filter(student=user, course=OuterRef("pk")).order_by("-enrolled_at", "-pk")
+    paid = (Payment.objects.filter(student=user, course=OuterRef("pk"), status=Payment.Status.SUCCESS)
+            .annotate(intake_key=Coalesce("intake_id", 0))
+            .filter(intake_key=Coalesce(OuterRef("intake_id"), 0))
+            .order_by().values("course").annotate(total=Sum("amount")).values("total"))
     students = (Enrollment.objects.filter(course=OuterRef("pk"), status__in=ACCESS_STATUSES)
                 .order_by().values("course").annotate(n=Count("student", distinct=True)).values("n"))
     qs = Course.objects.select_related("instructor", "category").annotate(
         lesson_count=Subquery(lesson_count), enrollment_status=Subquery(mine.values("status")[:1]),
         enrollment_id=Subquery(mine.values("pk")[:1]),
         progress_percent=Subquery(mine.values("progress_percent")[:1]),
+        intake_id=Subquery(mine.values("intake_id")[:1]),
+        workspace_enrolled_at=Subquery(mine.values("enrolled_at")[:1]),
         student_count=Subquery(students), paid_amount=Subquery(paid),
     )
     if user.is_instructor:
         return qs.filter(instructor=user).order_by("-updated_at", "-pk")
     # Suspended enrollments remain visible, but never unlock course content.
-    return qs.filter(enrollments__student=user).order_by("-enrollments__enrolled_at", "-pk")
+    return qs.filter(Exists(mine)).order_by("-workspace_enrolled_at", "-pk")
 
 
 class WorkspaceCourseListView(PrivateWorkspaceResponse, ListAPIView):
@@ -128,12 +136,7 @@ class WorkspaceCourseListView(PrivateWorkspaceResponse, ListAPIView):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Course.objects.none()
-        rows = workspace_courses(self.request.user)
-        if not self.request.user.is_instructor:
-            rows = rows.select_related("instructor", "category").prefetch_related("enrollments")
-            for course in rows:
-                course._workspace_enrollment = Enrollment.objects.filter(student=self.request.user, course=course).order_by("-enrolled_at").first()
-        return rows
+        return workspace_courses(self.request.user)
 
 
 class WorkspaceLiveClassSerializer(serializers.ModelSerializer):
@@ -171,18 +174,86 @@ class WorkspaceApplicationSerializer(serializers.Serializer):
     course_slug = serializers.CharField(source="course.slug")
     price = serializers.DecimalField(source="course.price", max_digits=10, decimal_places=2)
     reviewed_at = serializers.DateTimeField(allow_null=True)
+    status = serializers.CharField()
+    intake = serializers.IntegerField(source="intake_id", allow_null=True)
+    intake_title = serializers.CharField(source="intake.title", allow_null=True)
+    starts_on = serializers.DateField(source="intake.starts_on", allow_null=True)
+
+
+def workspace_applications(user, statuses):
+    if user.is_instructor:
+        return Application.objects.none()
+    same_admission = Enrollment.objects.filter(student=user, course_id=OuterRef("course_id")).annotate(
+        intake_key=Coalesce("intake_id", 0),
+    ).filter(intake_key=Coalesce(OuterRef("intake_id"), 0))
+    return (
+        Application.objects.filter(student=user, status__in=statuses)
+        .filter(~Exists(same_admission))
+        .select_related("course", "intake")
+        .order_by("-created_at", "-pk")
+    )
 
 
 def approved_applications(user):
     """Applications accepted by the academy that still need a paid checkout."""
-    if user.is_instructor:
-        return Application.objects.none()
-    return (
-        Application.objects.filter(student=user, status=Application.Status.APPROVED)
-        .exclude(course__enrollments__student=user)
-        .select_related("course")
-        .order_by("-reviewed_at", "-pk")
-    )
+    return workspace_applications(user, [Application.Status.APPROVED])
+
+
+class WorkspaceAdmissionSerializer(serializers.ModelSerializer):
+    course_title = serializers.CharField(source="course.title")
+    course_slug = serializers.CharField(source="course.slug")
+    intake_title = serializers.CharField(source="intake.title")
+    starts_on = serializers.DateField(source="intake.starts_on")
+    ends_on = serializers.DateField(source="intake.ends_on")
+    price = serializers.DecimalField(source="course.price", max_digits=10, decimal_places=2)
+    enrolled = serializers.BooleanField()
+    installment_number = serializers.SerializerMethodField()
+
+    class Meta:
+        model = CohortRegistration
+        fields = ("id", "course", "course_title", "course_slug", "intake", "intake_title",
+                  "starts_on", "ends_on", "status", "price", "enrolled", "installment_number")
+
+    def get_installment_number(self, row):
+        if row.status == CohortRegistration.Status.CLOSED:
+            return None
+        if row.enrolled and row.course.installment_eligible and row.first_paid and not row.final_paid:
+            return 2
+        if (row.enrolled or row.status == CohortRegistration.Status.PAID
+                or not row.intake.is_active or row.intake.is_archived
+                or row.intake.ends_on < timezone.localdate() or not row.course.is_published):
+            return None
+        return 1
+
+
+class WorkspaceAdmissionListView(PrivateWorkspaceResponse, ListAPIView):
+    permission_classes = [IsWorkspaceMember]
+    serializer_class = WorkspaceAdmissionSerializer
+
+    def list(self, request, *args, **kwargs):
+        if request.user.is_student and request.user.is_active and request.user.can_access_adult:
+            course_ids = list(self.get_queryset().filter(
+                status__in=(CohortRegistration.Status.INTERESTED, CohortRegistration.Status.PAYMENT_PENDING, CohortRegistration.Status.PAID),
+            ).order_by().values_list("course_id", flat=True).distinct())
+            reconcile_pending_payments(request.user, course_ids=course_ids, max_age=timedelta(days=90))
+        return super().list(request, *args, **kwargs)
+
+    def get_queryset(self):
+        user = self.request.user
+        if (getattr(self, "swagger_fake_view", False) or not user.is_student
+                or not user.is_active or not user.can_access_adult):
+            return CohortRegistration.objects.none()
+        enrollment = Enrollment.objects.filter(student=user, course_id=OuterRef("course_id"),
+                                               intake_id=OuterRef("intake_id"), status__in=ACCESS_STATUSES)
+        payments = Payment.objects.filter(student=user, course_id=OuterRef("course_id"),
+                                          intake_id=OuterRef("intake_id"), status=Payment.Status.SUCCESS,
+                                          installment_total=2)
+        return (CohortRegistration.objects.filter(
+                    Q(user=user) | Q(user__isnull=True, email__iexact=user.email))
+                .select_related("course", "intake")
+                .annotate(enrolled=Exists(enrollment), first_paid=Exists(payments.filter(installment_number=1)),
+                          final_paid=Exists(payments.filter(installment_number=2)))
+                .order_by("-registered_at", "-pk"))
 
 
 # A re-check is a provider round trip, so a payment the provider just answered
@@ -397,6 +468,7 @@ class WorkspaceOverviewSerializer(serializers.Serializer):
     agenda = WorkspaceAgendaItemSerializer(many=True)
     tasks = WorkspaceTaskSerializer(many=True)
     approved_applications = WorkspaceApplicationSerializer(many=True)
+    pending_applications = WorkspaceApplicationSerializer(many=True)
     updated_at = serializers.DateTimeField()
 
 
@@ -451,6 +523,8 @@ class WorkspaceOverviewView(PrivateWorkspaceResponse, GenericAPIView):
             "recent_courses": workspace_courses(user)[:3],
             "upcoming_classes": upcoming, "agenda": agenda, "tasks": tasks,
             "approved_applications": awaiting[:5],
+            "pending_applications": workspace_applications(
+                user, [Application.Status.SUBMITTED, Application.Status.UNDER_REVIEW])[:5],
             "updated_at": timezone.now(),
         }).data)
 
@@ -519,4 +593,8 @@ class WorkspaceApplicationListView(PrivateWorkspaceResponse, ListAPIView):
     def get_queryset(self):
         if getattr(self, "swagger_fake_view", False):
             return Application.objects.none()
+        if self.request.query_params.get("include_pending") == "1":
+            return workspace_applications(self.request.user, [
+                Application.Status.SUBMITTED, Application.Status.UNDER_REVIEW, Application.Status.APPROVED,
+            ])
         return approved_applications(self.request.user)

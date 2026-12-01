@@ -248,8 +248,8 @@ export default function ApplyPage() {
                 <li className="flex items-center gap-2"><LordIconComponent src={LordIcons.checkCircle} size={18} colors="primary:#10b981" /> If approved, payment instructions will follow</li>
               </ul>
             </div>
-            <Button size="lg" className="bg-gold-brand text-navy-950 hover:bg-gold-hover font-bold" onClick={() => window.location.href = '/'}>
-              Back to Home
+            <Button size="lg" className="bg-gold-brand text-navy-950 hover:bg-gold-hover font-bold" onClick={() => router.push('/dashboard/courses/')}>
+              Open My Courses
             </Button>
           </div>
         </main>

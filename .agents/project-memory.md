@@ -1,5 +1,17 @@
 # VaceUp Project Memory
 
+## 2026-12-01 — Web-wrapper Android workflow verified on GitHub
+
+**Decision**
+- Treat the Capacitor web-wrapper pipeline as the production Android packaging path for the adult app.
+
+**Changed**
+- GitHub Actions run 11 completed successfully after the setup-java cache fix; it built and uploaded both Android artifacts and published prerelease `mobile-web-v11`.
+- The release contains `app-debug.apk` and `app-release.aab`; the local copies remain in `C:\Users\USER\Downloads` with the descriptive `VaceUp-Mobile-Web-1.1.0-*` names.
+
+**Open**
+- The AAB is still unsigned for Play Console. Configure a production upload keystore and signing secrets before store submission.
+
 ## 2026-12-01 — Static web-wrapper artifacts copied and CI cache fixed
 
 **Decision**

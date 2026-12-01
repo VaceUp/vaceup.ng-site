@@ -30,7 +30,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
 
       - name: Install the Capacitor wrapper
         working-directory: mobile-capacitor

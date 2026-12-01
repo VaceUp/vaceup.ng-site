@@ -1,5 +1,18 @@
 # VaceUp Project Memory
 
+## 2026-12-01 — Static web-wrapper artifacts copied and CI cache fixed
+
+**Decision**
+- Keep the adult mobile app as the exact responsive web frontend in a Capacitor Android wrapper; the web bundle is the source of truth for the UI.
+
+**Changed**
+- Copied the locally verified debug APK and release AAB into `C:\Users\USER\Downloads` as `VaceUp-Mobile-Web-1.1.0-debug.apk` and `VaceUp-Mobile-Web-1.1.0-release.aab`.
+- Removed the Gradle cache option from `.github/workflows/mobile-android.yml` because the Android project is generated later by Capacitor; this fixes the workflow's setup-java failure on the first web-wrapper run.
+- Remote `master` contains the web-wrapper commit; the rerun is expected from the workflow-fix commit.
+
+**Open**
+- Confirm the workflow-fix run completes. The local debug APK is installable and v2-signed; the local release AAB is unsigned until a production upload keystore is configured.
+
 ## 2026-12-01 — Mobile packaging switched to the static web frontend
 
 **Decision**

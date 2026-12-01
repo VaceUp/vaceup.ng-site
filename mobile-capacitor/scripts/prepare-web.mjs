@@ -19,10 +19,12 @@ await cp(source, destination, { recursive: true });
 
 const indexPath = resolve(destination, 'index.html');
 const index = await readFile(indexPath, 'utf8');
-const mobileEntry = `<script data-vaceup-mobile-entry>
+const mobileEntry = `<meta data-vaceup-mobile-entry http-equiv="refresh" content="0;url=/login/?mobile=1" />
+<script data-vaceup-mobile-entry>
 (() => {
+  try { window.localStorage.setItem('vaceup:mobile-portal', '1'); } catch {}
   if (window.location.pathname === '/' || window.location.pathname === '/index.html') {
-    window.location.replace('/login/');
+    window.location.replace('/login/?mobile=1');
   }
 })();
 </script>`;

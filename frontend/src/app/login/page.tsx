@@ -69,7 +69,7 @@ export default function LoginPage() {
                 animate="show"
               >
                 <motion.div variants={fieldItem}>
-                  <Link href="/">
+                  <Link href="/login/">
                     <img src="/logo.webp" alt="VaceUp" className="h-12 w-12 mx-auto mb-4 object-contain" />
                   </Link>
                 </motion.div>

@@ -96,7 +96,7 @@ export function Navbar() {
           </div>
 
           <div className="hidden md:flex items-center gap-4">
-            <Link href="/login">
+            <Link href="/login/">
               <Button variant="ghost" size="sm">Login</Button>
             </Link>
             <Link href="/apply">
@@ -122,7 +122,7 @@ export function Navbar() {
               {item.label}
             </Link>)}
             <div className="pt-4 border-t border-gray-100 flex flex-col gap-3">
-              <Link href="/login">
+              <Link href="/login/">
                 <Button variant="outline" className="w-full">Login</Button>
               </Link>
               <Link href="/apply">

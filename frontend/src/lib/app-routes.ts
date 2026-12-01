@@ -21,6 +21,10 @@ export const APP_PREFIXES = [
   '/cart',
   '/checkout',
   '/payment',
+  '/login',
+  '/register',
+  '/verify',
+  '/verify-email',
 ];
 
 /** Paths usePathname may report with a query string; compare only the path. */

@@ -68,7 +68,7 @@ export default function AdminShell({ children }: { children: ReactNode }) {
           data-open={open ? 'true' : 'false'}
         >
           <div className={styles.sideHead}>
-            <Link href="/" className={styles.brand} aria-label="VaceUp home">
+            <Link href="/dashboard" className={styles.brand} aria-label="VaceUp dashboard">
               <img src="/logo.webp" alt="" />
               {!collapsed && (
                 <span>

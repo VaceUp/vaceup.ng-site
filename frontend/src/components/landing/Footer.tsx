@@ -110,7 +110,7 @@ export const Footer = () => {
             <ul className="space-y-2.5 text-sm text-gray-300">
               <li><Link href="/contact" className={linkClass}>Contact Us</Link></li>
               <li><Link href="/faq" className={linkClass}>FAQs</Link></li>
-              <li><Link href="/login" className={linkClass}>Login</Link></li>
+              <li><Link href="/login/" className={linkClass}>Login</Link></li>
             </ul>
           </div>
 

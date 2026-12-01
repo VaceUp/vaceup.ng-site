@@ -97,7 +97,7 @@ export default function RegisterPage() {
           <Card className="bg-white border-gray-100 shadow-xl">
             <CardContent className="p-8">
               <div className="text-center mb-8">
-                <Link href="/">
+                <Link href="/login/">
                   <img src="/logo.webp" alt="VaceUp" className="h-12 w-12 mx-auto mb-4 object-contain" />
                 </Link>
                 <h1 className="text-2xl font-black text-navy-950 mb-2">Create Your Account</h1>

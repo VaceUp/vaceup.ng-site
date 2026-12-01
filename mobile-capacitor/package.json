@@ -1,6 +1,6 @@
 {
   "name": "vaceup-mobile-web",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Capacitor Android wrapper for the VaceUp adult web frontend.",
   "scripts": {
@@ -9,8 +9,10 @@
     "cap:sync": "npm run web:build && npx -y node@22 node_modules/@capacitor/cli/bin/capacitor sync android",
     "android:debug": "npm run cap:sync && cd android && .\\gradlew.bat assembleDebug",
     "android:release": "npm run cap:sync && node scripts/set-android-version.mjs && cd android && .\\gradlew.bat assembleDebug bundleRelease",
+    "android:release:signed": "npm run cap:sync && node scripts/set-android-version.mjs && node scripts/configure-android-signing.mjs && cd android && .\\gradlew.bat assembleRelease bundleRelease",
     "android:assets": "npx -y node@22 node_modules/@capacitor/assets/bin/capacitor-assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#ffffff' --splashBackgroundColor '#0A1128' --splashBackgroundColorDark '#0A1128'",
-    "verify:prepare": "node --check scripts/prepare-web.mjs"
+    "verify:prepare": "node --check scripts/prepare-web.mjs",
+    "verify:signing": "node --check scripts/configure-android-signing.mjs"
   },
   "dependencies": {
     "@capacitor/android": "^8.6.3",

@@ -1,5 +1,19 @@
 # VaceUp Project Memory
 
+## 2026-12-01 — Portal-only mobile entry and locally signed Android artifacts
+
+**Decision**
+- The adult mobile app must open at sign-in and stay focused on student, tutor, staff and administrator portals; the public landing page is not the app entry.
+- Signed APK/AAB files and their signing materials stay in a dedicated repository release folder, not in Downloads.
+
+**Changed**
+- Added a mobile portal flag, an HTML fallback redirect to `/login/?mobile=1`, auth-only chrome, trailing-slash sign-in links, and portal-safe workspace branding.
+- Added idempotent Android signing configuration and version 1.2.0 / version code 5.
+- Generated and verified signed APK/AAB files under `mobile-capacitor/releases/1.2.0/`; moved older mobile artifacts out of Downloads into the local release archive.
+
+**Open**
+- The local upload keystore must be preserved for future updates. GitHub Actions remains unsigned until its signing secrets are configured.
+
 ## 2026-12-01 — Web-wrapper Android workflow verified on GitHub
 
 **Decision**

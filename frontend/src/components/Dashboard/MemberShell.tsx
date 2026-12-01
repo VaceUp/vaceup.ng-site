@@ -65,7 +65,7 @@ export default function MemberShell({ children }: { children: ReactNode }) {
     { title: 'Account & appearance', href: '/dashboard/account', icon: Settings },
   ]);
   const navigation = <aside className={styles.sidebar}>
-    <Link href="/" className={styles.brand}><img src="/logo.webp" alt="" /><span>VaceUp</span></Link>
+    <Link href="/dashboard" className={styles.brand}><img src="/logo.webp" alt="" /><span>VaceUp</span></Link>
     <nav aria-label="Workspace navigation">{items.map(({ title, href, icon: Icon }) => <Link key={href} href={href} className={styles.navLink}
       aria-current={pathname === href || (href.endsWith('/courses') && pathname === '/dashboard/learn') ? 'page' : undefined}
       onClick={() => dialog.current?.close()}><Icon aria-hidden="true" /><span>{title}</span></Link>)}</nav>

@@ -124,7 +124,7 @@ export const Header = () => {
           {/* Action Buttons */}
           <div className="hidden sm:flex items-center gap-2 sm:gap-3">
             <Link
-              href="/login"
+              href="/login/"
               className="rounded-lg bg-gray-100 px-5 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200 transition-colors"
             >
               Sign In
@@ -175,7 +175,7 @@ export const Header = () => {
             ))}
             <div className="flex flex-col gap-3 pt-4 pb-2">
               <Link
-                href="/login"
+                href="/login/"
                 onClick={() => closeMenu()}
                 className="rounded-lg bg-gray-100 px-5 py-3 text-sm font-semibold text-gray-700 text-center"
               >

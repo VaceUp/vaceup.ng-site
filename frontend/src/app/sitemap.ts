@@ -12,7 +12,6 @@ export default function sitemap(): MetadataRoute.Sitemap {
     { path: 'courses/', priority: 0.9, change: 'weekly' },
     { path: 'blog/', priority: 0.7, change: 'weekly' },
     { path: 'about/', priority: 0.6, change: 'monthly' },
-    { path: 'team/', priority: 0.6, change: 'monthly' },
     { path: 'testimonials/', priority: 0.6, change: 'monthly' },
     { path: 'resources/', priority: 0.6, change: 'monthly' },
     { path: 'apply/', priority: 0.6, change: 'monthly' },

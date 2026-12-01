@@ -91,19 +91,7 @@
   aspect-ratio: 1 / 1;
 }
 
-/* A slow drift behind the hero, so the page breathes without moving content. */
-.orb {
-  animation: drift 24s ease-in-out infinite alternate;
-  will-change: transform;
-}
-
-@keyframes drift {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(-6%, 8%, 0) scale(1.15); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .orb { animation: none; }
   .portrait,
   .portrait[data-reveal="false"] {
     opacity: 1;

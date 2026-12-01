@@ -13,7 +13,6 @@ const NAV_LINKS = [
   { href: '/admissions', label: 'Admissions' },
   { href: SITE.kidsUrl, label: 'Kids Academy', external: true },
   { href: '/about', label: 'About' },
-  { href: '/team', label: 'Team' },
   { href: '/events', label: 'Events' },
   { href: '/challenge', label: 'Challenge' },
   { href: '/blog', label: 'Blog' },
@@ -55,6 +54,15 @@ export const Header = () => {
   useEffect(() => {
     if (isMobileMenuOpen) firstMenuLink.current?.focus();
   }, [isMobileMenuOpen]);
+
+  useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 64rem)');
+    const dismissOnDesktop = () => {
+      if (desktop.matches) closeMenu();
+    };
+    desktop.addEventListener('change', dismissOnDesktop);
+    return () => desktop.removeEventListener('change', dismissOnDesktop);
+  }, [closeMenu]);
 
   const isActive = (href: string) =>
     href.startsWith('http') ? false : href === '/' ? pathname === '/' : pathname.startsWith(href);
@@ -111,18 +119,18 @@ export const Header = () => {
           </Link>
 
           {/* Desktop Navigation */}
-          <nav className="hidden sm:flex items-center gap-4 lg:gap-5 xl:gap-8 text-xs sm:text-sm font-semibold text-gray-700 flex-wrap">
+          <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-4 xl:gap-8 text-sm font-semibold text-gray-700">
             {NAV_LINKS.map((link) => link.external ? (
-              <a key={link.label} href={link.href} className="transition-colors whitespace-nowrap hover:text-gold-brand">{link.label}</a>
+              <a key={link.label} href={link.href} className="inline-flex min-h-9 items-center transition-colors whitespace-nowrap hover:text-navy-700">{link.label}</a>
             ) : (
-              <Link key={link.label} href={link.href} className={`transition-colors whitespace-nowrap ${isActive(link.href) ? 'text-gold-brand' : 'hover:text-gold-brand'}`}>
+              <Link key={link.label} href={link.href} aria-current={isActive(link.href) ? 'page' : undefined} className={`inline-flex min-h-9 items-center transition-colors whitespace-nowrap ${isActive(link.href) ? 'text-navy-950 underline decoration-gold-brand decoration-2 underline-offset-4' : 'hover:text-navy-700'}`}>
                 {link.label}
               </Link>
             ))}
           </nav>
 
           {/* Action Buttons */}
-          <div className="hidden sm:flex items-center gap-2 sm:gap-3">
+          <div className="hidden lg:flex items-center gap-3 whitespace-nowrap">
             <Link
               href="/login/"
               className="rounded-lg bg-gray-100 px-5 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200 transition-colors"
@@ -152,7 +160,7 @@ export const Header = () => {
             aria-expanded={isMobileMenuOpen}
             aria-controls="mobile-menu"
             aria-label={isMobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="sm:hidden -mr-1.5 grid h-11 w-11 place-items-center rounded-lg text-gray-700 hover:bg-gray-100 hover:text-gold-brand focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold-brand transition-colors"
+            className="lg:hidden -mr-1.5 grid h-11 w-11 place-items-center rounded-lg text-gray-700 hover:bg-gray-100 hover:text-navy-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-navy-950 transition-colors"
           >
             <i className={cnMenuIcon(isMobileMenuOpen)} aria-hidden="true" />
           </button>
@@ -163,13 +171,13 @@ export const Header = () => {
       {isMobileMenuOpen && (
         <div
           id="mobile-menu"
-          className="sm:hidden border-t border-gray-200 bg-white shadow-lg animate-slide-down max-h-[calc(100dvh-64px)] overflow-y-auto"
+          className="lg:hidden border-t border-gray-200 bg-white shadow-lg motion-safe:animate-slide-down max-h-[calc(100dvh-64px)] overflow-y-auto"
         >
           <nav aria-label="Mobile navigation" className="flex flex-col px-6 py-4" onKeyDown={onMenuKeys}>
             {NAV_LINKS.map((link, index) => link.external ? (
-              <a key={link.label} href={link.href} ref={index === 0 ? firstMenuLink : undefined} onClick={() => closeMenu()} className="py-3 border-b border-gray-50 font-semibold transition-colors text-gray-700 hover:text-gold-brand">{link.label}</a>
+              <a key={link.label} href={link.href} ref={index === 0 ? firstMenuLink : undefined} onClick={() => closeMenu()} className="py-3 border-b border-gray-50 font-semibold transition-colors text-gray-700 hover:text-navy-700">{link.label}</a>
             ) : (
-              <Link key={link.label} href={link.href} ref={index === 0 ? firstMenuLink : undefined} onClick={() => closeMenu()} className={`py-3 border-b border-gray-50 font-semibold transition-colors ${isActive(link.href) ? 'text-gold-brand' : 'text-gray-700 hover:text-gold-brand'}`}>
+              <Link key={link.label} href={link.href} ref={index === 0 ? firstMenuLink : undefined} onClick={() => closeMenu()} aria-current={isActive(link.href) ? 'page' : undefined} className={`py-3 border-b border-gray-50 font-semibold transition-colors ${isActive(link.href) ? 'text-navy-950 underline decoration-gold-brand decoration-2 underline-offset-4' : 'text-gray-700 hover:text-navy-700'}`}>
                 {link.label}
               </Link>
             ))}

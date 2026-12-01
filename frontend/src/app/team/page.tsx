@@ -1,10 +1,9 @@
-import TeamDirectory from '@/components/website/TeamDirectory';
+import { redirect } from 'next/navigation';
 
 export const metadata = {
-  title: 'Meet the team | VaceUp Digital Academy',
-  description: 'The leadership, tutors and academy staff behind VaceUp Digital Academy.',
+  alternates: { canonical: '/about/' },
 };
 
 export default function TeamPage() {
-  return <main><TeamDirectory /></main>;
+  redirect('/about/#team');
 }

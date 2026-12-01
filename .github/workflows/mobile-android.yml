@@ -1,10 +1,13 @@
-name: VaceUp mobile Android build
+name: VaceUp mobile Android web build
 
 on:
   workflow_dispatch:
   push:
     branches: [master]
-    paths: ["mobile/**", ".github/workflows/mobile-android.yml"]
+    paths:
+      - "frontend/**"
+      - "mobile-capacitor/**"
+      - ".github/workflows/mobile-android.yml"
 
 permissions:
   contents: write
@@ -19,40 +22,59 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: mobile/package-lock.json
+          cache-dependency-path: |
+            frontend/package-lock.json
+            mobile-capacitor/package-lock.json
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle
 
-      - name: Install dependencies
-        working-directory: mobile
+      - name: Install the Capacitor wrapper
+        working-directory: mobile-capacitor
         run: npm ci
 
-      - name: Generate the native project
-        working-directory: mobile
-        run: npx expo prebuild -p android --no-install
+      - name: Export the web frontend into the app bundle
+        working-directory: mobile-capacitor
+        run: npm run web:build
 
-      - name: Build the release APK and AAB
-        working-directory: mobile/android
-        run: ./gradlew assembleRelease bundleRelease --console=plain
+      - name: Generate the native Android project
+        working-directory: mobile-capacitor
+        run: npx cap add android
+
+      - name: Generate Android logo and splash assets
+        working-directory: mobile-capacitor
+        run: npm run android:assets
+
+      - name: Sync web assets and Capacitor plugins
+        working-directory: mobile-capacitor
+        run: npx cap sync android
+
+      - name: Set Android release version
+        working-directory: mobile-capacitor
+        run: node scripts/set-android-version.mjs
+
+      - name: Build the installable APK and release AAB
+        working-directory: mobile-capacitor/android
+        run: ./gradlew assembleDebug bundleRelease --console=plain
 
       - name: Upload Android release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: vaceup-release-android
+          name: vaceup-web-release-android
           path: |
-            mobile/android/app/build/outputs/apk/release/app-release.apk
-            mobile/android/app/build/outputs/bundle/release/app-release.aab
+            mobile-capacitor/android/app/build/outputs/apk/debug/app-debug.apk
+            mobile-capacitor/android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
-      - name: Attach APK and AAB to a rolling prerelease
+      - name: Attach installable APK and release AAB to a rolling prerelease
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: mobile-v${{ github.run_number }}
-          name: VaceUp mobile Android build ${{ github.run_number }}
+          tag_name: mobile-web-v${{ github.run_number }}
+          name: VaceUp mobile web build ${{ github.run_number }}
           prerelease: true
           files: |
-            mobile/android/app/build/outputs/apk/release/app-release.apk
-            mobile/android/app/build/outputs/bundle/release/app-release.aab
+            mobile-capacitor/android/app/build/outputs/apk/debug/app-debug.apk
+            mobile-capacitor/android/app/build/outputs/bundle/release/app-release.aab

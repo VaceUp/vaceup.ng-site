@@ -1,5 +1,21 @@
 # VaceUp Project Memory
 
+## 2026-12-01 — Mobile packaging switched to the static web frontend
+
+**Decision**
+- The adult Android app is the exact responsive web frontend inside a Capacitor WebView; Expo/React Native is no longer the production packaging path.
+- The bundled web origin is `vaceup.ng` so existing backend CORS allows the frontend's calls to `https://api.vaceup.ng`.
+- Use the adult VaceUp logo for the launcher icon and splash assets.
+
+**Changed**
+- Added `mobile-capacitor/`: static Next.js export preparation, root-to-login mobile entry redirect, Capacitor Android configuration, logo asset generation, and release documentation.
+- Replaced `.github/workflows/mobile-android.yml` with the web export, Capacitor native project generation, icon generation and Gradle APK/AAB workflow.
+- Marked the old Expo `mobile/` package as reference-only.
+- Local verification: frontend static export passed; API responded with `access-control-allow-origin: https://vaceup.ng`; Capacitor sync passed; Gradle `assembleDebug bundleRelease` passed; the debug APK signature verified; the release AAB is currently unsigned.
+
+**Open**
+- Configure a production Android upload keystore in CI before uploading the release AAB to Google Play Console. No Android emulator was attached for an on-device smoke test.
+
 ## 2026-12-01 — Adult mobile release artifacts downloaded
 
 **Decision**

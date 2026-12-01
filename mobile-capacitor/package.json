@@ -1,0 +1,26 @@
+{
+  "name": "vaceup-mobile-web",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Capacitor Android wrapper for the VaceUp adult web frontend.",
+  "scripts": {
+    "web:prepare": "node scripts/prepare-web.mjs",
+    "web:build": "npm --prefix ../frontend ci && npm --prefix ../frontend run build && npm run web:prepare",
+    "cap:sync": "npm run web:build && npx -y node@22 node_modules/@capacitor/cli/bin/capacitor sync android",
+    "android:debug": "npm run cap:sync && cd android && .\\gradlew.bat assembleDebug",
+    "android:release": "npm run cap:sync && node scripts/set-android-version.mjs && cd android && .\\gradlew.bat assembleDebug bundleRelease",
+    "android:assets": "npx -y node@22 node_modules/@capacitor/assets/bin/capacitor-assets generate --android --iconBackgroundColor '#ffffff' --iconBackgroundColorDark '#ffffff' --splashBackgroundColor '#0A1128' --splashBackgroundColorDark '#0A1128'",
+    "verify:prepare": "node --check scripts/prepare-web.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/core": "^8.6.3"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^4.0.0",
+    "@capacitor/cli": "^8.6.3"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

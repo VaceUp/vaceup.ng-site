@@ -1,5 +1,9 @@
 # VaceUp Mobile (React Native, Android + iOS)
 
+> Legacy notice: the production Android package now uses the web frontend
+> wrapper in `mobile-capacitor/`. This Expo prototype is retained for reference
+> and is not used by the APK/AAB workflow.
+
 Expo (TypeScript) app for VaceUp Digital Academy learners: sign in, browse and
 enroll in courses, complete lessons, read notifications, and open the
 community-challenge portal with an access code. One codebase for Android and

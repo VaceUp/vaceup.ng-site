@@ -1,0 +1,9 @@
+{
+  "appId": "ng.vaceup.academy",
+  "appName": "VaceUp Digital Academy",
+  "webDir": "www",
+  "server": {
+    "hostname": "vaceup.ng",
+    "androidScheme": "https"
+  }
+}

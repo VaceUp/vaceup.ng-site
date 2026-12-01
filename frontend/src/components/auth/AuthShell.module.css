@@ -1,0 +1,419 @@
+.page {
+  --photo-scrim: color-mix(in srgb, var(--color-ink) 66%, transparent);
+  display: grid;
+  min-block-size: 100vh;
+  min-block-size: 100svh;
+  place-items: center;
+  padding: clamp(1rem, 5vw, 5rem);
+  background-color: var(--color-ink);
+  color: var(--color-slate-50);
+  background-image:
+    linear-gradient(var(--photo-scrim), var(--photo-scrim)),
+    url('/img/hero-student.webp');
+  background-position: center;
+  background-size: cover;
+}
+
+.frame {
+  display: grid;
+  gap: clamp(1.25rem, 5vw, 5rem);
+  align-items: center;
+  inline-size: min(100%, 65rem);
+  min-inline-size: 0;
+}
+
+.brandPanel {
+  display: grid;
+  gap: clamp(2rem, 8vh, 5rem);
+  min-inline-size: 0;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--color-white);
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+
+.brand img {
+  flex: none;
+  padding: 0.25rem;
+  border-radius: var(--radius-xl);
+  background: var(--color-white);
+  object-fit: contain;
+}
+
+.brand small {
+  display: block;
+  color: var(--color-slate-300);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.brandCopy {
+  display: none;
+}
+
+.brandCopy p {
+  max-inline-size: 10ch;
+  margin-block-end: 1rem;
+  color: var(--color-white);
+  font-size: clamp(2.75rem, 6vw, 5rem);
+  font-weight: 700;
+  letter-spacing: -0.065em;
+  line-height: 1;
+}
+
+.brandCopy span {
+  display: block;
+  max-inline-size: 33ch;
+  color: var(--color-slate-200);
+  line-height: 1.65;
+}
+
+.card {
+  min-inline-size: 0;
+  padding: clamp(1.25rem, 4vw, 2.5rem);
+  border: 1px solid color-mix(in srgb, var(--color-white) 34%, transparent);
+  border-radius: var(--radius-2xl);
+  background: color-mix(in srgb, var(--color-white) 91%, var(--color-slate-200));
+  color: var(--color-ink);
+  box-shadow: var(--shadow-glass-xl);
+  animation: arrive var(--motion-standard) var(--motion-ease-out) both;
+}
+
+@supports (backdrop-filter: blur(1rem)) or (-webkit-backdrop-filter: blur(1rem)) {
+  .card {
+    background-color: color-mix(in srgb, var(--color-white) 73%, transparent);
+    background-image: linear-gradient(155deg, color-mix(in srgb, var(--color-white) 32%, transparent), transparent);
+    -webkit-backdrop-filter: blur(1rem) saturate(1.15);
+    backdrop-filter: blur(1rem) saturate(1.15);
+  }
+}
+
+.heading {
+  margin-block-end: 1.5rem;
+}
+
+.heading h1 {
+  margin-block-end: 0.5rem;
+  color: var(--color-ink);
+  font-size: clamp(2.15rem, 5vw, 3rem);
+  font-weight: 750;
+  letter-spacing: -0.055em;
+  line-height: 1.06;
+}
+
+.heading p,
+.footer,
+.consent {
+  color: var(--color-content-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.form,
+.stepFields,
+.revealField {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.stepFields,
+.revealField {
+  animation: arrive var(--motion-standard) var(--motion-ease-out) both;
+}
+
+.stepProgress {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.stepTitle {
+  color: var(--color-ink);
+  font-size: var(--text-lg);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.stepCount {
+  display: block;
+  margin-block-end: 0.25rem;
+  color: var(--color-content-secondary);
+  font-size: var(--text-xs);
+  font-weight: 650;
+}
+
+.stepTrack {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.375rem;
+}
+
+.stepTrack span {
+  block-size: 0.25rem;
+  border-radius: var(--radius-full);
+  background-color: color-mix(in srgb, var(--color-navy-950) 18%, transparent);
+}
+
+.stepTrack span[data-reached="true"] {
+  background-color: var(--color-navy-900);
+}
+
+.stepActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+}
+
+.stepActions .submit {
+  flex: 1 0 min(100%, 8.5rem);
+  inline-size: auto;
+  padding-inline: 0.75rem;
+}
+
+.stepActions .backButton {
+  min-block-size: 3.125rem;
+  padding-inline: 0.75rem;
+  border-radius: var(--radius-xl);
+  font-size: var(--text-sm);
+}
+
+.field {
+  display: grid;
+  align-content: start;
+  gap: 0.375rem;
+  min-inline-size: 0;
+}
+
+.field label {
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  font-weight: 650;
+}
+
+.inputWrap {
+  position: relative;
+  min-inline-size: 0;
+}
+
+.inputWrap input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 3.125rem;
+  padding-block: 0.625rem;
+  padding-inline: 2.625rem 0.75rem;
+  border: 1px solid var(--color-slate-500);
+  border-radius: var(--radius-xl);
+  background: color-mix(in srgb, var(--color-white) 70%, transparent);
+  color: var(--color-ink);
+  font-size: var(--text-base);
+  transition: background-color var(--motion-fast), border-color var(--motion-fast), box-shadow var(--motion-fast);
+}
+
+.inputWrap .password {
+  padding-inline-end: 3.25rem;
+}
+
+.inputWrap input::placeholder {
+  color: var(--color-slate-600);
+}
+
+.inputWrap input:hover:not(:disabled),
+.inputWrap input:focus {
+  background-color: var(--color-white);
+  border-color: var(--color-navy-900);
+}
+
+.inputWrap input:focus {
+  outline: 2px solid var(--color-navy-900);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--color-navy-900) 12%, transparent);
+}
+
+.inputWrap input[aria-invalid="true"] {
+  border-color: var(--color-feedback-error);
+}
+
+.inputWrap input:disabled,
+.toggle:disabled,
+.consent input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.inputIcon,
+.toggle {
+  position: absolute;
+  inset-block-start: 50%;
+  display: grid;
+  place-items: center;
+  transform: translateY(-50%);
+  color: var(--color-slate-600);
+}
+
+.inputIcon {
+  inset-inline-start: 0.875rem;
+  pointer-events: none;
+}
+
+.inputIcon svg,
+.toggle svg {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+.toggle {
+  inset-inline-end: 0.25rem;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  border-radius: var(--radius-lg);
+  cursor: pointer;
+}
+
+.toggle:hover:not(:disabled) {
+  background-color: var(--color-navy-50);
+  color: var(--color-navy-900);
+}
+
+.toggle:active:not(:disabled) {
+  background-color: var(--color-navy-100);
+}
+
+.card :is(a, button, input[type="checkbox"]):focus-visible {
+  outline: 2px solid var(--color-navy-900);
+  outline-offset: 2px;
+}
+
+.hint,
+.fieldError,
+.alert {
+  color: var(--color-content-secondary);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.fieldError,
+.alert {
+  color: var(--color-feedback-error);
+}
+
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-feedback-error-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-feedback-error-surface);
+  font-size: var(--text-sm);
+  animation: arrive var(--motion-fast) var(--motion-ease-out) both;
+}
+
+.alert svg {
+  flex: none;
+}
+
+.recovery {
+  justify-self: end;
+  font-size: var(--text-sm);
+}
+
+.card :is(.footer, .recovery, .consent, .alert) a {
+  color: var(--color-navy-900);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.card :is(.footer, .recovery, .consent, .alert) a:hover {
+  color: var(--color-navy-950);
+  text-decoration-thickness: 2px;
+}
+
+.recovery a,
+.footer a {
+  display: inline-flex;
+  min-block-size: 1.5rem;
+  align-items: center;
+}
+
+.consent {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.625rem;
+  align-items: start;
+}
+
+.consent input {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  accent-color: var(--color-navy-900);
+}
+
+.submit {
+  inline-size: 100%;
+  min-block-size: 3.125rem;
+  border-radius: var(--radius-xl);
+  font-size: var(--text-base);
+}
+
+.submit[aria-busy="true"] {
+  opacity: 1;
+  cursor: wait;
+  animation: none;
+}
+
+.footer {
+  margin-block-start: 1.25rem;
+  padding-block-start: 1rem;
+  border-block-start: 1px solid color-mix(in srgb, var(--color-navy-950) 17%, transparent);
+  text-align: center;
+}
+
+.notice {
+  padding: 1rem;
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(0.5rem); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (width < 54rem) {
+  .page:has(.stepProgress) {
+    align-items: start;
+  }
+}
+
+@media (min-width: 54rem) {
+  .page {
+    background-image:
+      linear-gradient(90deg, var(--photo-scrim) 50%, color-mix(in srgb, var(--color-ink) 35%, transparent)),
+      url('/blog/freelancing.webp');
+    background-position: center, center 40%;
+  }
+
+  .frame {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.35fr);
+  }
+
+  .brandCopy {
+    display: block;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .alert,
+  .stepFields,
+  .revealField {
+    animation: none;
+  }
+}

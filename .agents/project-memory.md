@@ -1,5 +1,55 @@
 # VaceUp Project Memory
 
+## 2026-12-01 — Auth redesign approved for deployment
+
+**Decision**
+- The user approved pushing the reviewed adult sign-in and stepped sign-up redesign to GitHub for Cloudflare deployment.
+
+**Changed**
+- Prepared the approved frontend source changes for `master`. The Cloudflare workflow builds from source with the live API URL.
+
+**Open**
+- Confirm the deployment and production pages after the GitHub workflow runs.
+
+## 2026-12-01 — Stepped sign-up and local approval preview
+
+**Decision**
+- Break adult sign-up into short animated steps, reveal the next field as the current input becomes valid, and let the background photos show through both glass forms.
+- Keep the changes local until the user approves a GitHub push for Cloudflare deployment.
+
+**Changed**
+- Added three sign-up steps with progress, Back and Continue, preserved entries, reduced-motion support, and field-specific error recovery.
+- Made the shared auth card more translucent and served the local export at `http://127.0.0.1:41840` with simulated account responses.
+- Export, browser flow, responsive, contrast, and accessibility checks passed for the auth pages.
+
+**Open**
+- User approval is required before pushing. The local preview uses mock responses. The repository-wide design report returned 4/37, with failures including missing sample fixtures.
+
+## 2026-12-01 — Photo backgrounds for web authentication
+
+**Decision**
+- Use full-page photos with a dark overlay behind the glass sign-in and sign-up forms in place of the neon gradient.
+
+**Changed**
+- Both routes use existing academy imagery, with a group workspace photo on desktop and a portrait of a learner on smaller screens.
+- Production export and auth-page responsive, focus, accessibility, contrast, and image-fallback checks passed.
+
+**Open**
+- The photo update is local. The repository-wide report returned 5/37, with failures including missing example fixtures.
+
+## 2026-12-01 — Responsive web sign-in and sign-up
+
+**Decision**
+- Give the adult web app's login and registration a shared glass treatment with responsive fields, clear feedback and short motion that respects reduced-motion preferences.
+
+**Changed**
+- Rebuilt `/login/` and `/register/` with a shared auth shell, accessible password controls, native autofill, inline validation and loading feedback. Kept the existing auth API and verification flow.
+- Removed the disconnected Remember me control and inactive Google/GitHub sign-up buttons.
+- Production export, browser interaction tests with mocked responses, page accessibility scans, contrast states, and narrow-width checks passed.
+
+**Open**
+- The changes are local. The repository-wide accuracy report returned 4/37 because of missing sample fixtures and existing Windows script issues. Auth-page checks ran separately.
+
 ## 2026-12-01 — Portal-first mobile bundle verified in CI
 
 **Decision**

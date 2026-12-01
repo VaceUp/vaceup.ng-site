@@ -1,5 +1,17 @@
 # VaceUp Project Memory
 
+## 2026-12-01 — Portal-first mobile bundle verified in CI
+
+**Decision**
+- The mobile package's first screen is the authentication portal, with the public web landing page kept outside the app flow.
+
+**Changed**
+- GitHub Actions run 12 completed successfully for commit `ea10a01`; the updated static bundle and Android project passed export, sync, versioning and Gradle packaging.
+- Local signed artifacts remain in `mobile-capacitor/releases/1.2.0/`; the GitHub prerelease is the default unsigned/debug CI output until signing secrets are configured.
+
+**Open**
+- Preserve the upload keystore for every future signed update. Configure GitHub signing secrets if the Play Console bundle should be produced by CI.
+
 ## 2026-12-01 — Portal-only mobile entry and locally signed Android artifacts
 
 **Decision**

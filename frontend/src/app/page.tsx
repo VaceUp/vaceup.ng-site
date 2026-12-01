@@ -2,7 +2,6 @@
 
 import React from 'react';
 import Link from 'next/link';
-import { useAuth } from '@/lib/auth-context';
 import { Hero } from '@/components/landing/Hero';
 import { FeaturedCourses } from '@/components/homepage/FeaturedCourses';
 import { WhyVaceUp } from '@/components/homepage/WhyVaceUp';
@@ -17,13 +16,10 @@ import IntakeNotice from '@/components/homepage/IntakeNotice';
 import { BLOG_POSTS } from '@/data/posts';
 
 export default function Home() {
-  // Header, Footer and the auth modal live in the root layout.
-  const { openAuth } = useAuth();
-
   return (
     <div className="min-h-screen bg-white text-[#00088A] font-sans">
       <main>
-        <Hero onOpenAuth={openAuth} />
+        <Hero />
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
           <IntakeNotice />
         </div>

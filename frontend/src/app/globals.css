@@ -117,6 +117,8 @@
 :root {
   --motion-fast: 180ms;
   --motion-standard: 280ms;
+  --motion-reveal: 680ms;
+  --motion-scene: 1500ms;
   --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --measure-copy: 65ch;
   --bg-primary: #FFFFFF;

@@ -132,8 +132,8 @@ class PaymentTests(APITestCase):
             first = self.client.post(INIT, {"course": self.paid.id}, format="json")
         self.assertEqual(first.status_code, 201)
 
-        with patch("apps.payments.services.get_gateway",
-                   return_value=FakeGateway(success_data())):
+        paystack = {**success_data(507500), "requested_amount": 500000, "fees": 7500}
+        with patch("apps.payments.services.get_gateway", return_value=FakeGateway(paystack)):
             second = self.client.post(INIT, {"course": self.paid.id}, format="json")
 
         self.assertEqual(second.status_code, 201)
@@ -141,6 +141,21 @@ class PaymentTests(APITestCase):
         self.assertEqual(second.data["reference"], first.data["reference"])
         self.assertTrue(Enrollment.objects.filter(
             student=self.student, course=self.paid).exists())
+        self.assertEqual(Payment.objects.count(), 1)
+
+    def test_checkout_does_not_issue_another_charge_for_a_captured_mismatch(self):
+        self.client.force_authenticate(self.student)
+        payload = {"course": self.paid.pk}
+        with patch("apps.payments.services.get_gateway", return_value=FakeGateway()):
+            first = self.client.post(INIT, payload, format="json")
+        with patch("apps.payments.services.get_gateway", return_value=FakeGateway(success_data(500100))):
+            mismatch = self.client.post(VERIFY, {"reference": first.data["reference"]}, format="json")
+        with patch("apps.payments.services.get_gateway") as gateway:
+            checkout = self.client.post(INIT, payload, format="json")
+        gateway.assert_not_called()
+        self.assertEqual(mismatch.status_code, 402)
+        self.assertEqual(checkout.data["status"], Payment.Status.FAILED)
+        self.assertEqual(checkout.data["reference"], first.data["reference"])
         self.assertEqual(Payment.objects.count(), 1)
 
     def test_initialize_replaces_a_dead_checkout_link(self):
@@ -208,6 +223,42 @@ class PaymentTests(APITestCase):
         self.assertEqual(Enrollment.objects.filter(
             student=self.student, course=self.paid).count(), 1)
 
+    def test_verify_recovers_failed_bank_transfer_with_matching_customer_fee(self):
+        payment = self._make_payment()
+        payment.mark_failed(gateway_response=success_data(507500))
+        self.client.force_authenticate(self.student)
+        paystack = {**success_data(507500), "requested_amount": 500000,
+                    "fees": 7500, "channel": "bank_transfer"}
+        with patch("apps.payments.services.get_gateway", return_value=FakeGateway(paystack)):
+            response = self.client.post(VERIFY, {"reference": payment.reference}, format="json")
+        payment.refresh_from_db()
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(payment.status, Payment.Status.SUCCESS)
+        self.assertEqual(payment.amount, Decimal("5000.00"))
+        self.assertEqual(payment.gateway_response["amount"], 507500)
+        self.assertTrue(Enrollment.objects.filter(student=self.student, course=self.paid).exists())
+
+    def test_success_does_not_authorize_unexplained_amounts_or_another_order(self):
+        self.client.force_authenticate(self.student)
+        changes = (
+            {"amount": 499999},
+            {"requested_amount": None},
+            {"requested_amount": 499999},
+            {"fees": 7501},
+            {"fees": "7500"},
+            {"amount": 500000.9},
+            {"currency": "USD"},
+            {"reference": "another-order"},
+        )
+        for overrides in changes:
+            with self.subTest(overrides=overrides):
+                payment = self._make_payment()
+                data = {**success_data(507500), "requested_amount": 500000, "fees": 7500, **overrides}
+                with patch("apps.payments.services.get_gateway", return_value=FakeGateway(data)):
+                    response = self.client.post(VERIFY, {"reference": payment.reference}, format="json")
+                self.assertEqual(response.status_code, 402)
+        self.assertFalse(Enrollment.objects.exists())
+
     def test_verify_amount_mismatch_fails(self):
         p = self._make_payment()
         self.client.force_authenticate(self.student)
@@ -257,6 +308,20 @@ class PaymentTests(APITestCase):
         self.assertEqual(r.status_code, 200)
         self.assertTrue(Enrollment.objects.filter(
             student=self.student, course=self.paid).exists())
+
+    def test_webhook_retries_until_provider_confirms_the_transfer_and_fee(self):
+        payment = self._make_payment()
+        body = json.dumps({"event": "charge.success", "data": {"reference": payment.reference}}).encode()
+        for data, status in (
+            ({"status": "ongoing"}, 503),
+            ({**success_data(507500), "requested_amount": 500000, "fees": 7500}, 200),
+        ):
+            with patch("apps.payments.services.get_gateway", return_value=FakeGateway(data)):
+                response = self.client.post(
+                    WEBHOOK, data=body, content_type="application/json",
+                    HTTP_X_PAYSTACK_SIGNATURE=self._sign(body))
+            self.assertEqual(response.status_code, status)
+        self.assertEqual(Enrollment.objects.filter(student=self.student, course=self.paid).count(), 1)
 
     def test_webhook_bad_signature_rejected(self):
         p = self._make_payment()

@@ -88,6 +88,35 @@ def _check_quote(total, expected_total):
 # Statuses in which the provider still considers the checkout open, so its
 # link can be handed to the learner again.
 _OPEN_GATEWAY_STATUSES = {"pending", "ongoing", "processing", "queued"}
+_PAYMENT_MISMATCH_MESSAGE = (
+    "Paystack reported a successful charge, but its details need review. "
+    "Do not pay again. Share this payment reference with support."
+)
+
+
+def payment_verification_mismatch(payment, data):
+    """Return the first mismatch in a successful Paystack verification."""
+    if data.get("reference") != payment.reference:
+        return "reference"
+    if str(data.get("currency") or "").upper() != payment.currency:
+        return "currency"
+
+    expected = to_minor_unit(payment.amount)
+    paid = data.get("amount")
+    if type(paid) is not int or paid <= 0:
+        return "invalid_amount"
+    if paid == expected:
+        return None
+
+    # When Paystack passes its fee to the payer, the gross charge exceeds
+    # the original checkout total. Both its requested amount and the amount
+    # after deducting its fee must independently match our order snapshot.
+    requested = data.get("requested_amount")
+    fees = data.get("fees")
+    if (paid > expected and type(requested) is int and requested == expected
+            and type(fees) is int and fees > 0 and paid - fees == expected):
+        return None
+    return "amount"
 
 
 def _hand_back_attempt(payment):
@@ -113,13 +142,7 @@ def _hand_back_attempt(payment):
     if gateway_status != "success":
         return None
 
-    expected = to_minor_unit(payment.amount)
-    try:
-        paid = int(data.get("amount") or 0)
-    except (TypeError, ValueError):
-        paid = -1
-    if (paid != expected or str(data.get("currency", "")).upper() != payment.currency
-            or data.get("reference") != payment.reference):
+    if payment_verification_mismatch(payment, data):
         # A captured charge that does not match this order needs a human, not
         # a second charge attempt.
         payment.mark_failed(gateway_response=data)
@@ -135,9 +158,17 @@ def _initialize_order(student, lines, *, intake=None, installment_number=1, inst
     fingerprint = hashlib.sha256(json.dumps(
         [currency, installment_number, intake.pk if intake else None, sorted((course.pk, format(Decimal(amount), ".2f")) for course, amount in lines)],
     ).encode()).hexdigest()
+    # In one query, prefer captured mismatches (failed sorts before pending)
+    # so a concurrent verification cannot move an attempt between two reads.
     payment = Payment.objects.filter(
-        student=student, checkout_fingerprint=fingerprint, status=Payment.Status.PENDING, pricing_version=1,
-    ).first()
+        Q(status=Payment.Status.PENDING)
+        | Q(status=Payment.Status.FAILED, gateway_response__status__iexact="success"),
+        student=student, checkout_fingerprint=fingerprint, pricing_version=1,
+    ).order_by("status", "-created_at").first()
+    if payment is not None and payment.status == Payment.Status.FAILED:
+        # A previous verify could have found a capture with a mismatch.
+        # Keep the original reference available for reconciliation.
+        return payment
     if payment is not None and payment.authorization_url:
         reused = _hand_back_attempt(payment)
         if reused is None:
@@ -245,15 +276,9 @@ def verify_payment(*, reference, student=None):
 
         data = get_gateway().verify(reference=reference)
 
-        # Never trust the client — validate amount and status from Paystack.
-        expected = to_minor_unit(payment.amount)
-        try:
-            paid = int(data.get("amount") or 0)
-        except (ValueError, TypeError):
-            raise PaymentFailed("Gateway returned an invalid amount.") from None
         gateway_status = (data.get("status") or "").lower()
 
-        if gateway_status in {"pending", "ongoing", "processing", "queued"}:
+        if gateway_status in _OPEN_GATEWAY_STATUSES:
             payment.mark_failed(status=Payment.Status.PENDING, gateway_response=data)
             return payment
         if gateway_status != "success":
@@ -264,10 +289,9 @@ def verify_payment(*, reference, student=None):
             )
             payment.mark_failed(status=new_status, gateway_response=data)
             failure_message = f"Payment not successful (status: {gateway_status})."
-        elif (paid != expected or str(data.get("currency", "")).upper() != payment.currency
-              or data.get("reference") != payment.reference):
+        elif payment_verification_mismatch(payment, data):
             payment.mark_failed(gateway_response=data)
-            failure_message = "Payment amount, currency or reference does not match this order. Contact support."
+            failure_message = _PAYMENT_MISMATCH_MESSAGE
         else:
             payment.mark_success(gateway_response=data)
             _grant_enrollments_for_payment(payment)
@@ -342,7 +366,7 @@ def _grant_enrollments_for_payment(payment):
 
 
 def handle_webhook_event(event: dict) -> None:
-    """Process a verified Paystack webhook. Must be idempotent and never raise.
+    """Process a signed Paystack webhook idempotently.
 
     We re-verify against Paystack (server-side truth) rather than trusting the
     webhook body. Unknown references / non-charge events are ignored.
@@ -353,10 +377,13 @@ def handle_webhook_event(event: dict) -> None:
     if not reference:
         return
     try:
-        verify_payment(reference=reference)
+        payment = verify_payment(reference=reference)
     except PaymentProviderUnavailable:
         # Acknowledge only processed events. Paystack can retry temporary errors.
         raise
     except (PaymentFailed, NotFound, DomainError):
         # Already handled/marked; nothing else to do. Webhook still returns 200.
-        pass
+        return
+    if payment.status == Payment.Status.PENDING:
+        # charge.success arrived before the verify endpoint reflected it.
+        raise PaymentProviderUnavailable("Paystack verification is still processing.")

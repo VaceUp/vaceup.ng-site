@@ -12,13 +12,17 @@ Safe on a schedule; it only asks the provider a question and writes the answer.
 from __future__ import annotations
 
 from datetime import timedelta
+import re
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
-from apps.core.exceptions import PaymentProviderUnavailable
+from apps.core.exceptions import DomainError, PaymentProviderUnavailable
+from apps.payments.gateway import get_gateway, to_minor_unit
 from apps.payments.models import Payment
-from apps.payments.services import RECHECKABLE_STATUSES, reconcile_payments
+from apps.payments.services import (
+    RECHECKABLE_STATUSES, payment_verification_mismatch, reconcile_payments, verify_payment,
+)
 
 
 class Command(BaseCommand):
@@ -44,8 +48,20 @@ class Command(BaseCommand):
             "--dry-run", action="store_true",
             help="List what would be checked without calling Paystack.",
         )
+        parser.add_argument(
+            "--reference", help="Check one exact payment reference, regardless of its age.",
+        )
+        parser.add_argument(
+            "--inspect", action="store_true",
+            help="With --reference, compare the order to Paystack without updating records.",
+        )
 
     def handle(self, *args, **options):
+        if options["inspect"] and (not options["reference"] or options["dry_run"]):
+            raise CommandError("--inspect requires --reference and cannot be combined with --dry-run.")
+        if options["reference"]:
+            return self._check_reference(options["reference"], options)
+
         since = timezone.now() - timedelta(days=options["days"])
         payments = list(
             Payment.objects.filter(
@@ -75,7 +91,7 @@ class Command(BaseCommand):
             repaired = reconcile_payments(payments)
         except PaymentProviderUnavailable:
             self.stderr.write(
-                "Paystack is unreachable; nothing was changed. Run again shortly."
+                "Paystack became unreachable. Earlier payments may have been confirmed. Run again shortly."
             )
             return
 
@@ -93,3 +109,41 @@ class Command(BaseCommand):
                 f"  {payment.reference} {payment.status} {payment.amount} "
                 f"{payment.currency} {payment.student.email}"
             )
+
+    def _check_reference(self, reference, options):
+        if not re.fullmatch(r"[A-Za-z0-9._=\-]{1,64}", reference):
+            raise CommandError("Invalid payment reference.")
+        payment = Payment.objects.filter(reference=reference).first()
+        if payment is None or payment.reference != reference:
+            raise CommandError("No VaceUp payment has that exact reference.")
+
+        self.stdout.write(
+            f"VaceUp status: {payment.status}, pricing version: {payment.pricing_version}, "
+            f"expected: {to_minor_unit(payment.amount)} {payment.currency} (minor units)"
+        )
+        if options["dry_run"]:
+            return
+        if options["inspect"]:
+            try:
+                data = get_gateway().verify(reference=reference)
+            except DomainError as error:
+                raise CommandError(f"Paystack lookup failed ({error.code}).") from None
+            provider_status = str(data.get("status") or "unknown").lower()
+            self.stdout.write(f"Paystack status: {provider_status}")
+            for field in ("amount", "requested_amount", "fees"):
+                value = data.get(field)
+                self.stdout.write(f"Paystack {field}: {value if type(value) is int else 'missing or invalid'}")
+            self.stdout.write(f"Currency matches: {str(data.get('currency') or '').upper() == payment.currency}")
+            self.stdout.write(f"Reference matches: {data.get('reference') == reference}")
+            if provider_status == "success":
+                mismatch = payment_verification_mismatch(payment, data)
+                self.stdout.write(f"Order comparison: {mismatch or 'matched'}")
+            return
+
+        try:
+            confirmed = verify_payment(reference=reference)
+        except DomainError as error:
+            raise CommandError(error.detail) from None
+        if confirmed.status != Payment.Status.SUCCESS:
+            raise CommandError(f"Payment is still {confirmed.status}. No enrollment was granted by this check.")
+        self.stdout.write(self.style.SUCCESS("Payment confirmed. Existing checkout reconciled."))

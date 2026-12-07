@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
@@ -162,3 +163,39 @@ class PaymentReconciliationTests(APITestCase):
         self.assertEqual(Enrollment.objects.filter(
             student=self.student, course=self.course).count(), 1)
         gateway.return_value.verify.assert_not_called()
+
+    def test_exact_reference_inspection_does_not_update_payment_or_enroll(self):
+        before = self.payment.updated_at
+        out = StringIO()
+        other = Payment.objects.create(student=self.student, course=self.course, amount=Decimal("5000.00"))
+        paystack = {**self.confirmed(), "amount": 507500, "requested_amount": 500000,
+                    "fees": 7500, "customer": {"email": "private@example.com"}}
+        with patch("apps.payments.management.commands.reconcile_payments.get_gateway") as gateway:
+            gateway.return_value.verify.return_value = paystack
+            call_command("reconcile_payments", "--reference", self.payment.reference, "--inspect", stdout=out)
+        gateway.return_value.verify.assert_called_once_with(reference=self.payment.reference)
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.Status.PENDING)
+        self.assertEqual(self.payment.updated_at, before)
+        self.assertFalse(Enrollment.objects.exists())
+        self.assertIn("Order comparison: matched", out.getvalue())
+        self.assertNotIn("private@example.com", out.getvalue())
+        self.assertNotIn(other.reference, out.getvalue())
+
+    def test_exact_reference_reconciles_existing_failed_payment(self):
+        self.payment.mark_failed(gateway_response={"status": "success"})
+        Payment.objects.filter(pk=self.payment.pk).update(created_at=timezone.now() - timedelta(days=90))
+        out = StringIO()
+        with patch("apps.payments.services.get_gateway") as gateway:
+            gateway.return_value.verify.return_value = {
+                **self.confirmed(), "amount": 507500, "requested_amount": 500000, "fees": 7500,
+            }
+            call_command("reconcile_payments", "--reference", self.payment.reference, stdout=out)
+        self.payment.refresh_from_db()
+        self.assertEqual(self.payment.status, Payment.Status.SUCCESS)
+        self.assertIn("Existing checkout reconciled", out.getvalue())
+        self.assertTrue(Enrollment.objects.filter(student=self.student, course=self.course).exists())
+
+    def test_inspection_requires_single_reference(self):
+        with self.assertRaisesMessage(CommandError, "--inspect requires --reference"):
+            call_command("reconcile_payments", "--inspect", stdout=StringIO())

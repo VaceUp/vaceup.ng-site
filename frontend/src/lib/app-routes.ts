@@ -21,6 +21,7 @@ export const APP_PREFIXES = [
   '/cart',
   '/checkout',
   '/payment',
+  '/resources/receipt',
   '/login',
   '/register',
   '/verify',

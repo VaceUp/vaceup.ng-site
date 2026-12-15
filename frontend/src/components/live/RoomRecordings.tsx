@@ -128,7 +128,7 @@ export default function RoomRecordings({ roomRef, connected, isHost, title, scop
         <span className={styles.statusIcon} aria-hidden="true">{active ? <Circle /> : published ? <Check /> : <Video />}</span>
         <div>
           <p className={styles.statusTitle} role={active || saving || published ? 'status' : undefined}>{active ? 'Recording in progress' : saving ? (progress < 100 ? `Uploading recording: ${progress}%` : 'Verifying recording...') : published ? 'Saved to the platform' : isHost ? 'Session recording' : 'Class recordings'}</p>
-          <p className={styles.hint}>{active ? 'Selected screen and unmuted room audio are included.' : published ? 'Ready to rewatch. Download your device copy below.' : isHost ? 'Save the lesson here and to your device.' : 'Rewatch sessions saved by your tutor.'}</p>
+          <p className={styles.hint}>{active ? 'Selected screen and unmuted room audio are included.' : published ? 'Ready to rewatch. Download your device copy below.' : isHost ? 'Start recording before teaching, then stop to publish the replay for students.' : 'Rewatch sessions saved by your tutor.'}</p>
         </div>
         {recording && <time className={styles.timer} aria-label="Recording duration">{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</time>}
       </div>

@@ -46,7 +46,10 @@ export default function MemberShell({ children }: { children: ReactNode }) {
     { title: 'Overview', href: '/dashboard', icon: LayoutDashboard },
     { title: 'Announcements', href: '/dashboard/announcements', icon: Megaphone },
     { title: 'My courses', href: '/dashboard/courses', icon: BookOpen },
-    ...(instructor ? [] : [{ title: 'Explore courses', href: '/dashboard/explore', icon: Compass }]),
+    ...(instructor ? [] : [
+      { title: 'Explore courses', href: '/dashboard/explore', icon: Compass },
+      { title: 'My resources', href: '/dashboard/resources', icon: BookOpen },
+    ]),
     ...(instructor ? [{ title: 'Course content', href: '/dashboard/content', icon: BookOpen }] : []),
     { title: instructor ? 'Teach and assess' : 'Assignments and quizzes', href: '/dashboard/assessments', icon: ClipboardList },
     ...(instructor ? [{ title: 'Gradebook', href: '/dashboard/gradebook', icon: BarChart3 }] : []),

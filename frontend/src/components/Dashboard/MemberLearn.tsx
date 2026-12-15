@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Check } from 'lucide-react';
+import MemberLiveClasses from './MemberLiveClasses';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspaceResource } from '@/lib/use-workspace-resource';
@@ -69,9 +70,11 @@ function LearnContent() {
     <WorkspaceLink href="/dashboard/courses">Back to my courses</WorkspaceLink>
     <WorkspaceLink href="/dashboard/assessments">Open assignments and quizzes</WorkspaceLink>
     <WorkspaceFeedback {...resource} hasData={!!data} onRetry={resource.refresh} />
+    {data && <div className={styles.row}><WorkspaceLink href="#class-sessions">Classes and replays</WorkspaceLink>{user?.role === 'student' && <WorkspaceLink href={`/dashboard/resources/?course=${id}`}>Course resources</WorkspaceLink>}</div>}
     {data && (lessons.length ? <div className={`${styles.split} ${styles.lessonSplit}`}><nav className={styles.lessonNav} aria-label="Course lessons">{data.course.modules.map(module => <details key={module.id} open><summary>Week {module.week}: {module.title}</summary>{module.lessons.map(item => <WorkspaceButton key={item.id} className={styles.lessonButton} aria-current={lesson?.id === item.id ? 'step' : undefined} onClick={() => setSelected(item.id)}>{data.completed_lesson_ids.includes(item.id) && <Check aria-hidden="true" />}{item.title}</WorkspaceButton>)}</details>)}</nav>
       {lesson && activeModule && <Lesson key={`${id}:${lesson.id}`} lesson={lesson} module={activeModule} student={user?.role === 'student'} completed={data.completed_lesson_ids.includes(lesson.id)} onComplete={() => { setSelected(lesson.id); resource.refresh(); }} />}
     </div> : <WorkspaceEmpty title="Lessons are on their way">Your tutor has not added lessons to this course yet.</WorkspaceEmpty>)}
+    {data && <MemberLiveClasses key={id} courseId={Number(id)} />}
   </>;
 }
 export default function MemberLearn() { return <Suspense fallback={<p role="status">Loading course...</p>}><LearnContent /></Suspense>; }

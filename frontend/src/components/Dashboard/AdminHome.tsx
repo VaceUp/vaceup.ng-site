@@ -27,6 +27,7 @@ import EventsManager from '@/components/Dashboard/admin/EventsManager';
 import ChallengesManager from '@/components/Dashboard/admin/ChallengesManager';
 import IntakesManager from '@/components/Dashboard/admin/IntakesManager';
 import BlogManager from '@/components/Dashboard/admin/BlogManager';
+import ResourceManager from '@/components/Dashboard/admin/ResourceManager';
 
 export function AdminHome() {
   const tab = useAdminTab();
@@ -76,6 +77,7 @@ export function AdminHome() {
 
       {/* ═══ Public website ═══ */}
       {tab === 'website' && <WebsiteManager />}
+      {tab === 'resources' && <ResourceManager />}
       {tab === 'events' && <EventsManager />}
       {tab === 'challenges' && <ChallengesManager />}
       {tab === 'intakes' && <IntakesManager />}

@@ -10,6 +10,8 @@ import { useWorkspaceResource } from '@/lib/use-workspace-resource';
 import { formatWorkspaceDate, webUrl, type WorkspaceClass } from '@/lib/workspace-api';
 import type { RoomChrome } from '@/components/live/LiveRoom';
 import { Button } from '@/components/ui/Button';
+import { downloadClassIcs } from '@/lib/calendar';
+import ReplayList from '@/components/live/ReplayList';
 
 // The room pulls in the WebRTC client, which only exists in a browser.
 const LiveRoom = dynamic(() => import('@/components/live/LiveRoom'), {
@@ -131,7 +133,7 @@ function ClassroomRoute() {
         ...(session.data
           ? [{
               label: 'Course materials',
-              href: '/dashboard/learn',
+              href: `/dashboard/learn/?course=${session.data.course}`,
               hint: `Lessons and resources for ${session.data.course_title}`,
             }]
           : []),
@@ -141,8 +143,10 @@ function ClassroomRoute() {
   }
 
   const item = session.data;
-  const closed = item ? ['ended', 'cancelled'].includes(item.status) : false;
-  const joinable = Boolean(item?.joinable);
+  const phase = item?.phase ?? item?.status;
+  const closed = phase === 'ended' || phase === 'cancelled';
+  const host = user.role === 'instructor' || user.role === 'admin';
+  const joinable = Boolean(item?.joinable || host);
 
   return (
     <Shell eyebrow="VaceUp classroom">
@@ -170,11 +174,12 @@ function ClassroomRoute() {
           <div className="mt-6 flex flex-col gap-3">
             {closed && (
               <p role="status" className="text-sm text-gray-700">
-                {item.status === 'cancelled'
+                {phase === 'cancelled'
                   ? 'This class was called off. Ask your tutor what replaced it.'
-                  : 'This class has finished. Its recording appears in the schedule when it is ready.'}
+                  : 'This class has finished. Published recordings are available here.'}
               </p>
             )}
+            {phase === 'ended' && <ReplayList scope={{ kind: 'class', id: String(item.id) }} legacyClassId={item.recording_available ? item.id : undefined} />}
             {!closed && joinable && (
               <Button
                 onClick={() => void enter()}
@@ -187,12 +192,18 @@ function ClassroomRoute() {
             {!closed && !joinable && (
               <>
                 <p role="status" className="text-sm text-gray-700">
-                  Joining opens shortly before the start time. Come back then, or check again now.
+                  {item.join_opens_at ? `Joining opens ${formatWorkspaceDate(item.join_opens_at, true)}.` : 'Joining opens shortly before the start time.'}
                 </p>
                 <Button variant="outline" onClick={session.refresh} disabled={session.loading}>
                   Check again
                 </Button>
               </>
+            )}
+            {phase === 'scheduled' && new Date(item.scheduled_start).getTime() > Date.now() && (
+              <div className="grid gap-2">
+                <Button variant="outline" onClick={() => downloadClassIcs(item)}>Add to calendar</Button>
+                <p className="text-sm text-content-secondary">Open the downloaded file in your calendar to save the 15-minute reminder.</p>
+              </div>
             )}
             <Link
               href="/dashboard/live-classes"

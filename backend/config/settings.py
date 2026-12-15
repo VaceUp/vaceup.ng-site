@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     "apps.marketing",
     "apps.announcements",
     "apps.website",
+    "apps.resources",
     "apps.challenges",
     "apps.kidsacademy",
     "drf_spectacular",
@@ -127,6 +128,7 @@ REST_FRAMEWORK = {
         "kids_auth_resend": "3/min",
         # Paystack retries a webhook at most a few times per event.
         "payment_webhook": "600/min",
+        "resource_checkout": "30/min",
         # Re-issuing an event seat is unauthenticated, so keep it slow.
         "event_resend": "3/min",
         "challenge_register": "5/hour",

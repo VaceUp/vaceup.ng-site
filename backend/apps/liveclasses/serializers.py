@@ -11,6 +11,8 @@ class LiveClassSerializer(serializers.ModelSerializer):
     course_title = serializers.CharField(source="course.title", read_only=True)
     scheduled_end = serializers.DateTimeField(read_only=True)
     joinable = serializers.SerializerMethodField()
+    phase = serializers.CharField(read_only=True)
+    join_opens_at = serializers.DateTimeField(read_only=True)
     recording_status = serializers.CharField(read_only=True)
     recording_available = serializers.SerializerMethodField()
     attended = serializers.SerializerMethodField()
@@ -32,6 +34,8 @@ class LiveClassSerializer(serializers.ModelSerializer):
             "join_url",
             "room_name",
             "status",
+            "phase",
+            "join_opens_at",
             "joinable",
             "recording_status",
             "recording_available",

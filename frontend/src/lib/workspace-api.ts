@@ -13,6 +13,7 @@ export interface WorkspaceClass {
   id: number; course: number; title: string; course_title: string; description: string;
   scheduled_start: string; duration_minutes: number; scheduled_end?: string;
   status: 'scheduled' | 'live' | 'ended' | 'cancelled'; joinable: boolean; provider?: string;
+  phase?: WorkspaceClass['status']; join_opens_at?: string;
   join_url?: string; recording_status?: 'pending' | 'processing' | 'ready' | 'failed';
   recording_available?: boolean; attended?: boolean;
 }

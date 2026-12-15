@@ -1,5 +1,5 @@
 """Live class endpoints: schedule (instructor), list/join (student), attendance."""
-from django.db.models import Exists, OuterRef
+from django.db.models import DateTimeField, DurationField, Exists, ExpressionWrapper, F, OuterRef, Q, Value
 from django.utils import timezone
 from rest_framework import viewsets
 from rest_framework.decorators import action
@@ -10,7 +10,7 @@ from django.http import HttpResponseRedirect
 from apps.core.permissions import IsInstructorOrAdmin
 from apps.enrollment.models import Enrollment
 from apps.liveclasses import services
-from apps.liveclasses.models import Attendance, LiveClass
+from apps.liveclasses.models import Attendance, JOIN_EARLY, JOIN_GRACE, LiveClass
 from apps.liveclasses.serializers import (
     AttendanceSerializer,
     LiveClassSerializer,
@@ -24,6 +24,21 @@ class LiveClassViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         qs = LiveClass.objects.select_related("course").all()
+        if self.action == "list":
+            phase = self.request.query_params.get("phase")
+            if phase in LiveClass.Status.values:
+                now = timezone.now()
+                duration = ExpressionWrapper(F("duration_minutes") * Value(60_000_000), output_field=DurationField())
+                qs = qs.annotate(end_at=ExpressionWrapper(F("scheduled_start") + duration, output_field=DateTimeField()))
+                ended = Q(status=LiveClass.Status.ENDED) | Q(end_at__lt=now - JOIN_GRACE)
+                if phase == LiveClass.Status.CANCELLED:
+                    qs = qs.filter(status=LiveClass.Status.CANCELLED)
+                elif phase == LiveClass.Status.ENDED:
+                    qs = qs.exclude(status=LiveClass.Status.CANCELLED).filter(ended)
+                else:
+                    running = Q(scheduled_start__lte=now) | Q(status=LiveClass.Status.LIVE, scheduled_start__lte=now + JOIN_EARLY)
+                    qs = qs.exclude(status=LiveClass.Status.CANCELLED).exclude(ended)
+                    qs = qs.filter(running) if phase == LiveClass.Status.LIVE else qs.exclude(running)
         user = self.request.user
         if not user.is_authenticated:
             return qs.none()
@@ -53,8 +68,6 @@ class LiveClassViewSet(viewsets.ModelViewSet):
         """Compute student access context for a live class."""
         now = timezone.now()
         class_start = live_class.scheduled_start
-        class_end = class_start + timezone.timedelta(minutes=live_class.duration_minutes)
-        
         # Check enrollment
         enrollment = Enrollment.objects.filter(
             student=user, course=live_class.course,
@@ -62,16 +75,14 @@ class LiveClassViewSet(viewsets.ModelViewSet):
         ).first()
         
         is_paid = enrollment is not None and services.course_access_is_current(user=user, course=live_class.course)
-        is_live = class_start <= now <= class_end
-        is_past = now > class_end
-        is_future = now < class_start
+        phase = live_class.phase(now)
         
         return {
-            "can_join_live": is_paid and is_live and live_class.status == LiveClass.Status.LIVE,
-            "can_view_recording": is_paid and is_past and live_class.recording_status == "ready",
+            "can_join_live": is_paid and live_class.is_joinable(now),
+            "can_view_recording": is_paid and live_class.recording_status == "ready",
             "show_payment_prompt": not is_paid,
-            "show_calendar_reminder": is_paid and is_future,
-            "show_recorded_prompt": is_paid and is_past and live_class.recording_status != "ready",
+            "show_calendar_reminder": is_paid and phase == LiveClass.Status.SCHEDULED and now < class_start,
+            "show_recorded_prompt": is_paid and phase == LiveClass.Status.ENDED and live_class.recording_status != "ready",
             "live_class": LiveClassSerializer(live_class, context={"request": self.request}).data,
             "enrollment": enrollment.pk if enrollment else None,
         }

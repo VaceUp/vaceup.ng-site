@@ -92,6 +92,16 @@ class LiveClass(TimeStampedModel):
         if self.status in (self.Status.CANCELLED, self.Status.ENDED):
             return False
         return self.join_opens_at <= now <= (self.scheduled_end + JOIN_GRACE)
+
+    def phase(self, now=None):
+        now = now or timezone.now()
+        if self.status == self.Status.CANCELLED:
+            return self.Status.CANCELLED
+        if self.status == self.Status.ENDED or now > self.scheduled_end + JOIN_GRACE:
+            return self.Status.ENDED
+        if self.is_joinable(now) and (self.status == self.Status.LIVE or self.scheduled_start <= now):
+            return self.Status.LIVE
+        return self.Status.SCHEDULED
     
     def get_breakout_rooms(self) -> list:
         """Get configured breakout rooms."""
@@ -173,29 +183,8 @@ class LiveClass(TimeStampedModel):
         if user.is_admin or self.course.instructor_id == user.id:
             return True
         
-        # Active and completed enrollments include access to catch-up recordings.
-        from apps.enrollment.models import Enrollment
-        
-        is_enrolled = Enrollment.objects.filter(
-            student=user,
-            course=self.course,
-            status__in=[Enrollment.Status.ACTIVE, Enrollment.Status.COMPLETED]
-        ).exists()
-        
-        if not is_enrolled:
-            return False
-
-        if self.course.installment_eligible:
-            from django.db.models import Sum
-            from datetime import timedelta
-            from apps.payments.models import Payment
-            paid = Payment.objects.filter(student=user, course=self.course, status=Payment.Status.SUCCESS).aggregate(total=Sum("amount"))["total"]
-            enrollment = Enrollment.objects.filter(student=user, course=self.course, status__in=[Enrollment.Status.ACTIVE, Enrollment.Status.COMPLETED]).order_by("-enrolled_at").first()
-            if paid is not None and paid < self.course.price and enrollment and timezone.now() >= enrollment.enrolled_at + timedelta(days=max(self.course.duration_months - 1, 0) * 30):
-                return False
-        
-        # Replays also let enrolled learners catch up on a missed class.
-        return True
+        from apps.liveclasses.services import course_access_is_current
+        return course_access_is_current(user=user, course=self.course)
 
 
 class RoomRecording(TimeStampedModel):

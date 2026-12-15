@@ -1,2 +1,4 @@
 'use client';
-export { default } from '@/components/Dashboard/MemberLiveClasses';
+import MemberLiveClasses from '@/components/Dashboard/MemberLiveClasses';
+
+export default function LiveClassesPage() { return <MemberLiveClasses />; }

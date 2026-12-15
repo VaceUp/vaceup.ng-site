@@ -22,6 +22,7 @@ urlpatterns = [
     path("api/v1/", include("apps.courses.urls")),
     path("api/v1/", include("apps.enrollment.urls")),
     path("api/v1/", include("apps.payments.urls")),
+    path("api/v1/", include("apps.resources.urls")),
     path("api/v1/", include("apps.liveclasses.urls")),
     path("api/v1/", include("apps.meetings.urls")),
     path("api/v1/", include("apps.messaging.urls")),

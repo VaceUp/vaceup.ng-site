@@ -79,6 +79,20 @@ class LiveClassTests(APITestCase):
         self.client.force_authenticate(self.student)
         self.assertEqual(self.client.post(f"{LC}{lc.pk}/join/").status_code, 409)
 
+    def test_class_timeline_uses_the_join_window_even_without_manual_status_changes(self):
+        now = timezone.now()
+        upcoming = self._class(start=now + timedelta(hours=2))
+        live = self._class(start=now - timedelta(minutes=10))
+        past = self._class(start=now - timedelta(hours=2))
+        cancelled = self._class(start=now - timedelta(hours=3), status=LiveClass.Status.CANCELLED)
+        self.client.force_authenticate(self.student)
+        for phase, item in (("scheduled", upcoming), ("live", live), ("ended", past), ("cancelled", cancelled)):
+            response = self.client.get(LC, {"course": self.course.pk, "phase": phase})
+            self.assertEqual(response.status_code, 200, response.data)
+            self.assertEqual([(row["id"], row["phase"]) for row in response.data["results"]], [(item.pk, phase)])
+        self.assertFalse(self.client.get(f"{LC}{upcoming.pk}/").data["joinable"])
+        self.assertTrue(self.client.get(f"{LC}{live.pk}/access/").data["can_join_live"])
+
     def test_session_with_attendance_cannot_move_course(self):
         lc = self._class()
         Attendance.objects.create(live_class=lc, student=self.student)

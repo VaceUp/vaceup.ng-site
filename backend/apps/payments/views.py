@@ -128,6 +128,12 @@ def paystack_webhook(request):
     except (ValueError, UnicodeDecodeError):
         return HttpResponse(status=400)
 
+    if isinstance(event, dict) and event.get("event") == "charge.success" and isinstance(event.get("data"), dict):
+        reference = event["data"].get("reference")
+        if isinstance(reference, str) and reference.startswith("resource_"):
+            from apps.resources.services import handle_resource_webhook
+            handle_resource_webhook(reference)
+            return HttpResponse(status=200)
     services.handle_webhook_event(event)
     return HttpResponse(status=200)
 

@@ -10,6 +10,7 @@ import { LordIconComponent, LordIcons } from '@/components/ui/LordIcon';
 const NAV_LINKS = [
   { href: '/', label: 'Home' },
   { href: '/courses', label: 'Courses' },
+  { href: '/resources/', label: 'Resources' },
   { href: '/admissions', label: 'Admissions' },
   { href: SITE.kidsUrl, label: 'Kids Academy', external: true },
   { href: '/about', label: 'About' },
@@ -64,8 +65,10 @@ export const Header = () => {
     return () => desktop.removeEventListener('change', dismissOnDesktop);
   }, [closeMenu]);
 
-  const isActive = (href: string) =>
-    href.startsWith('http') ? false : href === '/' ? pathname === '/' : pathname.startsWith(href);
+  const isActive = (href: string) => {
+    const route = href.replace(/\/$/, '');
+    return href === '/' ? pathname === '/' : pathname === route || pathname.startsWith(`${route}/`);
+  };
 
   return (
     <header className="sticky top-0 z-40 w-full">
@@ -119,7 +122,7 @@ export const Header = () => {
           </Link>
 
           {/* Desktop Navigation */}
-          <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-4 xl:gap-8 text-sm font-semibold text-gray-700">
+          <nav aria-label="Main navigation" className="hidden lg:flex items-center gap-3 xl:gap-6 text-sm font-semibold text-gray-700">
             {NAV_LINKS.map((link) => link.external ? (
               <a key={link.label} href={link.href} className="inline-flex min-h-9 items-center transition-colors whitespace-nowrap hover:text-navy-700">{link.label}</a>
             ) : (

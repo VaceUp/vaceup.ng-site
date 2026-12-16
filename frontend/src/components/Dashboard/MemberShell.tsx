@@ -70,7 +70,8 @@ export default function MemberShell({ children }: { children: ReactNode }) {
   const navigation = <aside className={styles.sidebar}>
     <Link href="/dashboard" className={styles.brand}><img src="/logo.webp" alt="" /><span>VaceUp</span></Link>
     <nav aria-label="Workspace navigation">{items.map(({ title, href, icon: Icon }) => <Link key={href} href={href} className={styles.navLink}
-      aria-current={pathname === href || (href.endsWith('/courses') && pathname === '/dashboard/learn') ? 'page' : undefined}
+      aria-current={pathname === href || (href.endsWith('/courses') && pathname === '/dashboard/learn')
+        || (href === '/dashboard/resources' && pathname === '/dashboard/resources/detail') ? 'page' : undefined}
       onClick={() => dialog.current?.close()}><Icon aria-hidden="true" /><span>{title}</span></Link>)}</nav>
     <div className={styles.profile}><Avatar src={user?.avatar} name={user?.full_name} size="md" aria-hidden="true" /><div><p>{user?.full_name}</p><p>{administrator ? 'Administrator' : instructor ? 'Tutor workspace' : 'Student workspace'}</p></div></div>
     <WorkspaceButton loading={signingOut} onClick={async () => { setSigningOut(true); try { await logout(); } catch {} finally { router.replace('/login'); setSigningOut(false); } }}>Sign out</WorkspaceButton>

@@ -8,6 +8,7 @@ from django.conf import settings
 from django.shortcuts import get_object_or_404
 from django.utils.cache import add_never_cache_headers
 from django.utils.http import content_disposition_header
+from django.utils.text import Truncator
 from rest_framework import mixins, serializers, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied
@@ -42,35 +43,55 @@ def youtube_id(value):
 
 
 class CatalogSerializer(serializers.ModelSerializer):
+    summary = serializers.SerializerMethodField()
+    cover_url = serializers.ImageField(source="cover_image", read_only=True)
     currency = serializers.SerializerMethodField()
     course_titles = serializers.SlugRelatedField(source="courses", read_only=True, many=True, slug_field="title")
     included = serializers.SerializerMethodField()
 
     class Meta:
         model = Resource
-        fields = ("id", "title", "description", "kind", "price", "currency", "course_titles", "preview_video", "included")
+        fields = ("id", "title", "summary", "description", "cover_url", "kind", "price", "currency",
+                  "course_titles", "preview_video", "included")
+
+    def get_summary(self, obj):
+        return obj.summary or Truncator(" ".join(obj.description.split())).chars(180)
 
     def get_currency(self, obj):
         return settings.PAYMENT_CURRENCY.upper()
 
     def get_included(self, obj):
-        return self.context["view"].action == "included"
+        return self.context["view"].action in {"included", "included_detail"}
 
 
 class AdminSerializer(serializers.ModelSerializer):
+    cover_url = serializers.ImageField(source="cover_image", read_only=True)
     preview_video = serializers.CharField(required=False, allow_blank=True, max_length=500)
     full_video = serializers.CharField(required=False, allow_blank=True, max_length=500)
     price = serializers.DecimalField(max_digits=10, decimal_places=2, min_value=1)
 
     class Meta:
         model = Resource
-        fields = ("id", "title", "description", "instructions", "kind", "price", "courses",
+        fields = ("id", "title", "summary", "description", "cover_image", "cover_url", "instructions", "kind", "price", "courses",
                   "preview_video", "full_video", "file_name", "is_published")
         read_only_fields = ("file_name",)
-        extra_kwargs = {"description": {"max_length": 10000}, "instructions": {"max_length": 10000}}
+        extra_kwargs = {"description": {"max_length": 10000}, "instructions": {"max_length": 10000},
+                        "cover_image": {"write_only": True}}
 
     validate_preview_video = staticmethod(youtube_id)
     validate_full_video = staticmethod(youtube_id)
+
+    def to_internal_value(self, data):
+        # In multipart, a single empty value represents clearing all course links.
+        if hasattr(data, "getlist") and data.getlist("courses") == [""]:
+            data = data.copy()
+            data.setlist("courses", [])
+        return super().to_internal_value(data)
+
+    def validate_cover_image(self, image):
+        if image.size > 5 * 1024 * 1024 or image.image.format not in {"JPEG", "PNG", "WEBP"}:
+            raise serializers.ValidationError("Choose a JPG, PNG or WebP image up to 5 MB.")
+        return image
 
     def validate(self, attrs):
         def current(field, default=""):
@@ -134,6 +155,13 @@ class CatalogViewSet(PrivateResponse, viewsets.ReadOnlyModelViewSet):
         matching = self.get_queryset().filter(courses__in=eligible_course_ids(request.user, courses)).distinct()
         page = self.paginate_queryset(matching)
         return self.get_paginated_response(self.get_serializer(page, many=True).data)
+
+    @action(detail=True, url_path="included-detail", permission_classes=[IsAuthenticated])
+    def included_detail(self, request, pk=None):
+        resource = self.get_object()
+        if not included_for(request.user, resource):
+            raise PermissionDenied("This resource is included only for eligible students in a linked course.")
+        return Response(self.get_serializer(resource).data)
 
     @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated])
     def access(self, request, pk=None):

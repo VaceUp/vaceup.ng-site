@@ -10,7 +10,7 @@ import { LordIconComponent, LordIcons } from '@/components/ui/LordIcon';
 const NAV_LINKS = [
   { href: '/', label: 'Home' },
   { href: '/courses', label: 'Courses' },
-  { href: '/resources/', label: 'Resources' },
+  { href: '/resources/', label: 'Library' },
   { href: '/admissions', label: 'Admissions' },
   { href: SITE.kidsUrl, label: 'Kids Academy', external: true },
   { href: '/about', label: 'About' },

@@ -1,14 +1,19 @@
 import hashlib
 import hmac
 import json
+import tempfile
 import uuid
 from decimal import Decimal
+from io import BytesIO
+from pathlib import Path
 from unittest.mock import patch
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from PIL import Image
 from rest_framework.test import APITestCase
 
 from apps.courses.models import Category, Course
@@ -42,23 +47,65 @@ class ResourceTests(APITestCase):
         response = self.client.get("/api/v1/resources/")
         self.assertEqual(response.status_code, 200)
         card, = response.data["results"]
+        self.assertEqual(card["summary"], self.resource.description)
+        self.assertIsNone(card["cover_url"])
         self.assertEqual(card["preview_video"], self.resource.preview_video)
         self.assertNotIn("full_video", card)
         self.assertNotIn("instructions", card)
         self.assertEqual(self.client.get(f"/api/v1/resources/{draft.pk}/").status_code, 404)
 
+    def test_admin_can_add_and_replace_cover_on_published_resource(self):
+        def cover(name):
+            contents = BytesIO()
+            Image.new("RGB", (20, 32)).save(contents, "PNG")
+            return SimpleUploadedFile(name, contents.getvalue(), content_type="image/png")
+
+        field = Resource._meta.get_field("cover_image")
+        url = f"/api/v1/admin/resources/{self.resource.pk}/"
+        with tempfile.TemporaryDirectory() as directory, patch.object(
+            field, "storage", FileSystemStorage(location=directory, base_url="/media/public/"),
+        ):
+            self.client.force_authenticate(self.student)
+            self.assertEqual(self.client.patch(url, {"cover_image": cover("student.png")}).status_code, 403)
+            self.client.force_authenticate(self.admin)
+            saved = self.client.patch(url, {
+                "cover_image": cover("original.png"), "summary": "A guide to inventory.", "courses": [self.course.pk],
+            })
+            self.assertEqual(saved.status_code, 200, saved.data)
+            self.assertEqual(saved.data["courses"], [self.course.pk])
+            self.assertTrue(saved.data["is_published"])
+            invalid = self.client.patch(url, {"cover_image": SimpleUploadedFile("cover.png", b"not an image")})
+            self.assertEqual(invalid.status_code, 400)
+            changed = self.client.patch(url, {"cover_image": cover("replacement.png"), "courses": ""})
+            self.assertEqual(changed.status_code, 200, changed.data)
+            self.assertEqual(changed.data["courses"], [])
+            self.assertNotEqual(changed.data["cover_url"], saved.data["cover_url"])
+            self.assertTrue(Path(directory, "website/resources/replacement.png").is_file())
+            self.client.force_authenticate(None)
+            detail = self.client.get(f"{self.path}/").data
+            self.assertEqual(detail["cover_url"], "http://testserver/media/public/website/resources/replacement.png")
+            self.assertEqual(detail["summary"], "A guide to inventory.")
+            self.assertEqual(detail["description"], self.resource.description)
+
     def test_entitlement_is_course_scoped_and_respects_suspension(self):
+        self.assertEqual(self.client.get(f"{self.path}/included-detail/").status_code, 401)
         self.client.force_authenticate(self.outsider)
         self.assertEqual(self.client.post(f"{self.path}/access/").status_code, 403)
+        self.assertEqual(self.client.get(f"{self.path}/included-detail/").status_code, 403)
         self.assertEqual(self.client.get("/api/v1/resources/included/").data["count"], 0)
         self.client.force_authenticate(self.student)
         listing = self.client.get(f"/api/v1/resources/included/?course={self.course.pk}")
         self.assertEqual(listing.data["count"], 1)
         self.assertTrue(listing.data["results"][0]["included"])
+        detail = self.client.get(f"{self.path}/included-detail/").data
+        self.assertTrue(detail["included"])
+        self.assertNotIn("full_video", detail)
+        self.assertNotIn("instructions", detail)
         self.assertEqual(self.client.post(f"{self.path}/access/").data["video"], self.resource.full_video)
         self.assertEqual(self.client.post(f"{self.path}/checkout/").status_code, 400)
         self.enrollment.status = Enrollment.Status.SUSPENDED
         self.enrollment.save()
+        self.assertEqual(self.client.get(f"{self.path}/included-detail/").status_code, 403)
         self.assertEqual(self.client.post(f"{self.path}/access/").status_code, 403)
 
     def test_admin_can_prepare_and_publish_private_file(self):

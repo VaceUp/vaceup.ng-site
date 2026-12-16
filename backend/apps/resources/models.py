@@ -1,9 +1,11 @@
 import uuid
 
 from django.db import models
+from django.core.validators import FileExtensionValidator
 from django.utils import timezone
 
 from apps.core.models import TimeStampedModel
+from config.storages import public_media_storage
 
 
 class Resource(TimeStampedModel):
@@ -12,7 +14,12 @@ class Resource(TimeStampedModel):
         VIDEO = "video", "Video course"
 
     title = models.CharField(max_length=200)
+    summary = models.CharField(max_length=240, blank=True)
     description = models.TextField()
+    cover_image = models.ImageField(
+        upload_to="website/resources/", blank=True, storage=public_media_storage,
+        validators=[FileExtensionValidator(["jpg", "jpeg", "png", "webp"])],
+    )
     instructions = models.TextField(blank=True)
     kind = models.CharField(max_length=10, choices=Kind.choices)
     price = models.DecimalField(max_digits=10, decimal_places=2)

@@ -1,9 +1,75 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
+import { ArrowRight } from 'lucide-react';
+import { Button } from '@/components/ui/Button';
+import { NativeDialog } from '@/components/ui/Modal';
 import { getPublishedTeam, type TeamMember } from '@/lib/website-api';
 import { TeamPortrait } from './TeamPortrait';
+import styles from './team.module.css';
+
+function MemberBio({ member }: { member: TeamMember }) {
+  const [overflows, setOverflows] = useState(false);
+  const preview = useRef<HTMLParagraphElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  useEffect(() => {
+    const element = preview.current;
+    if (!element) return;
+    const measure = () => setOverflows(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    document.fonts.addEventListener('loadingdone', measure);
+    return () => {
+      observer.disconnect();
+      document.fonts.removeEventListener('loadingdone', measure);
+    };
+  }, [member.bio]);
+
+  return (
+    <div className={member.is_founder ? 'mt-5' : 'mt-4 text-sm'}>
+      <p ref={preview} className="line-clamp-4 whitespace-pre-line wrap-anywhere leading-relaxed text-content-secondary">
+        {member.bio}
+      </p>
+      {overflows && (
+        <Button
+          ref={trigger}
+          variant="link"
+          className="mt-1 rounded-md px-0"
+          aria-haspopup="dialog"
+          onClick={() => dialog.current?.showModal()}
+          rightIcon={<ArrowRight className="size-4" />}
+        >
+          Read more<span className="sr-only"> about {member.name}</span>
+        </Button>
+      )}
+      <NativeDialog
+        ref={dialog}
+        role="dialog"
+        aria-labelledby={titleId}
+        className={styles.bioDialog}
+        onClose={() => trigger.current?.focus({ preventScroll: true })}
+      >
+        <header className={styles.bioHeader}>
+          <div className="min-w-0 wrap-anywhere">
+            <h2 id={titleId} className="text-xl font-bold text-navy-950 sm:text-2xl">{member.name}</h2>
+            <p className="mt-1 text-sm font-semibold text-navy-700">{member.role_title}</p>
+          </div>
+          <Button variant="outline" className="shrink-0 rounded-lg" onClick={() => dialog.current?.close()}>
+            Close
+          </Button>
+        </header>
+        <div className={styles.bioBody} tabIndex={0} role="region" aria-label="Biography">
+          <p className="whitespace-pre-line wrap-anywhere leading-relaxed text-content-secondary">{member.bio}</p>
+        </div>
+      </NativeDialog>
+    </div>
+  );
+}
 
 function MemberLinks({ member }: { member: TeamMember }) {
   const links = [
@@ -83,7 +149,7 @@ export default function TeamDirectory() {
                     <h4 className="text-2xl font-bold text-navy-950">{member.name}</h4>
                     <p className="mt-1 text-sm font-semibold text-navy-700">{member.role_title}</p>
                     {member.quote && <blockquote className="mt-5 border-s-2 border-gold-brand ps-4 text-lg leading-relaxed text-navy-900">{member.quote}</blockquote>}
-                    {member.bio && <p className="mt-5 whitespace-pre-line leading-relaxed text-content-secondary">{member.bio}</p>}
+                    {member.bio && <MemberBio member={member} />}
                     <MemberLinks member={member} />
                   </div>
                 </article>
@@ -95,14 +161,14 @@ export default function TeamDirectory() {
         {teammates.length > 0 && (
           <div className="mt-10">
             <h3 className="mb-5 text-xl font-bold text-navy-950">Tutors and academy staff</h3>
-            <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid items-start gap-5 sm:grid-cols-2 lg:grid-cols-3">
               {teammates.map((member) => (
                 <article key={member.id} className="min-w-0 break-words rounded-2xl border border-line bg-surface p-5 sm:p-6">
                   <TeamPortrait src={member.image || undefined} name={member.name} role={member.role_title} />
                   <h4 className="mt-4 text-lg font-bold text-navy-950">{member.name}</h4>
                   <p className="mt-1 text-sm font-semibold text-navy-700">{member.role_title}</p>
                   {member.quote && <blockquote className="mt-4 border-s-2 border-gold-brand ps-3 text-sm leading-relaxed text-navy-900">{member.quote}</blockquote>}
-                  {member.bio && <p className="mt-4 whitespace-pre-line text-sm leading-relaxed text-content-secondary">{member.bio}</p>}
+                  {member.bio && <MemberBio member={member} />}
                   <MemberLinks member={member} />
                 </article>
               ))}

@@ -64,7 +64,7 @@ function libraryUrl(path: string, page: number, course?: string, id?: number) {
 function ResourceCover({ item, detail }: { item: Resource; detail?: boolean }) {
   const [failed, setFailed] = useState(false);
   const Icon = item.kind === 'video' ? Play : BookOpen;
-  return <div className={`${detail ? 'aspect-square' : 'aspect-video'} grid place-items-center overflow-hidden bg-navy-950 text-gold-brand`}>
+  return <div className={`${detail ? 'aspect-square' : 'aspect-video'} grid place-items-center overflow-hidden bg-(--workspace-nav) text-gold-brand`}>
     {item.cover_url && !failed
       ? <img src={item.cover_url} alt="" loading={detail ? 'eager' : 'lazy'} decoding="async" onError={() => setFailed(true)}
           className="h-full min-h-0 w-full min-w-0 object-contain" />

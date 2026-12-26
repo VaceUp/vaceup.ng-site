@@ -244,7 +244,7 @@ class ResourceTests(APITestCase):
         for source in ("library", "portal"):
             response = self.client.post(f"{path}/download/", {"source": source}, format="json")
             self.assertEqual(response.status_code, 200)
-            response.close()
+            self.assertEqual(b"".join(response.streaming_content), b"PDF")
         self.assertEqual(ResourceDownload.objects.filter(email=self.student.email, group="student").count(), 2)
         self.assertEqual(self.client.get(f"{path}/").data["download_count"], 3)
         export = "/api/v1/admin/resource-downloads/export/"
@@ -294,7 +294,9 @@ class ResourceTests(APITestCase):
         self.assertEqual(self.client.post(download).status_code, 403)
         payment = Payment.objects.create(student=self.student, course=self.course, intake=ongoing, amount=100,
                                          status=Payment.Status.SUCCESS, installment_number=1, installment_total=2)
-        self.assertEqual(self.client.post(download).status_code, 200)
+        started = self.client.post(download)
+        self.assertEqual(started.status_code, 200)
+        self.assertEqual(b"".join(started.streaming_content), b"PDF")
         ongoing.ends_on = day + timedelta(days=4)
         ongoing.save()
         self.assertEqual(self.client.post(download).status_code, 403)
@@ -302,7 +304,9 @@ class ResourceTests(APITestCase):
         payment.reference = "vaceup_final_library_test"
         payment.installment_number = 2
         payment.save()
-        self.assertEqual(self.client.post(download).status_code, 200)
+        started = self.client.post(download)
+        self.assertEqual(started.status_code, 200)
+        self.assertEqual(b"".join(started.streaming_content), b"PDF")
         current.status = Enrollment.Status.COMPLETED
         current.save()
         self.assertEqual(self.client.post(download).status_code, 403)
@@ -322,5 +326,5 @@ class ResourceTests(APITestCase):
         client.return_value.get_object.return_value = {"Body": BytesIO(b"PDF")}
         response = self.client.post(path, proof, format="json")
         self.assertEqual(response.status_code, 200)
-        response.close()
+        self.assertEqual(b"".join(response.streaming_content), b"PDF")
         self.assertEqual(ResourceDownload.objects.get().source, "receipt")

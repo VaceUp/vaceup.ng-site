@@ -35,7 +35,7 @@ class ApiClient {
 
   async request<T>(
     endpoint: string,
-    options: RequestInit = {},
+    options: RequestInit & { responseType?: "blob"; __retried?: boolean } = {},
     authenticated = true
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
@@ -50,17 +50,18 @@ class ApiClient {
     }
 
     const sentToken = this.token;
-    let response = await fetch(url, { ...options, headers });
+    const { responseType, __retried, ...request } = options;
+    const response = await fetch(url, { ...request, headers });
 
     // Access tokens are short-lived (15 min) — refresh once and retry on 401
-    if (response.status === 401 && authenticated && this.token && !(options as any).__retried) {
+    if (response.status === 401 && authenticated && this.token && !__retried) {
       // A concurrent request may already have refreshed the token we sent.
       if (this.token === sentToken) await this.refreshToken();
       return this.request<T>(endpoint, {
         ...options,
         headers: { ...options.headers, Authorization: `Bearer ${this.token}` },
         __retried: true,
-      } as RequestInit);
+      }, authenticated);
     }
 
     if (!response.ok) {
@@ -73,7 +74,7 @@ class ApiClient {
     }
 
     if (response.status === 204) return undefined as T;
-    return response.json();
+    return responseType === "blob" ? response.blob() as Promise<T> : response.json();
   }
 
   /**

@@ -2,9 +2,10 @@
 
 import { Suspense, useEffect, useState, type FormEvent } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { ArrowLeft, ArrowRight, BookOpen, Download, Play } from 'lucide-react';
 import { api, ApiError } from '@/lib/api';
+import { categories, saveLibraryFile, type LibraryAccess } from '@/lib/library';
 import { useAuth } from '@/lib/auth-context';
 import { useWorkspaceResource } from '@/lib/use-workspace-resource';
 import type { WorkspacePage } from '@/lib/workspace-api';
@@ -13,11 +14,12 @@ import { Action, Feedback, Field, styles } from '@/components/Dashboard/admin/Au
 
 export interface Resource {
   id: number; title: string; description: string; kind: 'file' | 'video';
+  access_type: LibraryAccess; category_label: string; download_count: number; file_name: string;
   summary?: string; cover_url?: string | null;
   price: string; currency: string; course_titles: string[]; preview_video: string; included: boolean;
 }
 export interface Delivery {
-  title: string; instructions: string; video?: string; download_url?: string; file_name?: string;
+  title: string; instructions: string; video?: string; file_name?: string;
 }
 
 const proofKey = (reference: string) => `vaceup:resource:${reference}`;
@@ -37,7 +39,6 @@ export function ResourceDelivery({ item }: { item: Delivery }) {
   return <div className={styles.stack}>
     {item.instructions && <p className="whitespace-pre-wrap break-words">{item.instructions}</p>}
     {item.video && <ResourceVideo key={item.video} id={item.video} title="Watch full video" />}
-    {item.download_url && <a className={`${styles.action} ${styles.primary} inline-flex max-w-full items-center gap-2 break-words`} href={item.download_url} referrerPolicy="no-referrer"><Download aria-hidden="true" className="size-4 shrink-0" />Download {item.file_name || 'resource'}</a>}
   </div>;
 }
 
@@ -53,11 +54,15 @@ function itemFormat(item: Resource) {
   return item.kind === 'video' ? 'Video course' : 'Download';
 }
 
-function libraryUrl(path: string, page: number, course?: string, id?: number) {
+type LibraryFilters = { q?: string; category?: string };
+
+function libraryUrl(path: string, page: number, course?: string, id?: number, filters?: LibraryFilters) {
   const params = new URLSearchParams();
   if (id) params.set('id', String(id));
   if (course) params.set('course', course);
   if (page > 1) params.set('page', String(page));
+  if (filters?.q) params.set('q', filters.q);
+  if (filters?.category) params.set('category', filters.category);
   return params.size ? `${path}?${params}` : path;
 }
 
@@ -72,7 +77,7 @@ function ResourceCover({ item, detail }: { item: Resource; detail?: boolean }) {
   </div>;
 }
 
-function ResourceCards({ items, student, page, course }: { items: Resource[]; student?: boolean; page: number; course?: string }) {
+function ResourceCards({ items, student, page, course, filters }: { items: Resource[]; student?: boolean; page: number; course?: string; filters?: LibraryFilters }) {
   const path = student ? studentLibrary : publicLibrary;
   return <ul className="grid list-none gap-6 p-0 sm:grid-cols-2 xl:grid-cols-3">
     {items.map(item => <li key={item.id} className="flex min-w-0 max-w-lg flex-col overflow-hidden rounded-2xl border border-(--workspace-line) bg-(--workspace-surface) text-(--workspace-text)">
@@ -80,12 +85,14 @@ function ResourceCards({ items, student, page, course }: { items: Resource[]; st
       <div className="flex flex-1 flex-col gap-3 p-5">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
           <span className="text-(--workspace-muted)">{itemFormat(item)}</span>
-          <strong>{student ? 'Included with your course' : priceLabel(item)}</strong>
+          <strong>{student ? 'Included with your course' : item.access_type === 'public' ? 'Free' : item.access_type === 'student' ? 'Student exclusive' : priceLabel(item)}</strong>
         </div>
+        {item.category_label && <p className="text-sm font-semibold text-(--workspace-muted)">{item.category_label}</p>}
         <h2 className="break-words text-xl font-bold">{item.title}</h2>
         <p className="line-clamp-3 break-words text-(--workspace-muted)">{item.summary || item.description}</p>
+        {item.kind === 'file' && <p className="text-sm text-(--workspace-muted)">{(item.download_count ?? 0).toLocaleString('en-NG')} {(item.download_count ?? 0) === 1 ? 'download' : 'downloads'}</p>}
         <div className="mt-auto pt-1">
-          <Link className={linkClass} href={libraryUrl(`${path}detail/`, page, course, item.id)} aria-label={`View details for ${item.title}`}>
+          <Link className={linkClass} href={libraryUrl(`${path}detail/`, page, course, item.id, filters)} aria-label={`View details for ${item.title}`}>
             View details <ArrowRight className="size-4 shrink-0" aria-hidden="true" />
           </Link>
         </div>
@@ -95,11 +102,35 @@ function ResourceCards({ items, student, page, course }: { items: Resource[]; st
 }
 
 function ResourceDetails({ item, student }: { item: Resource; student: boolean }) {
-  const { user } = useAuth();
+  const { user, isLoading } = useAuth();
   const [delivery, setDelivery] = useState<Delivery | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const amount = priceLabel(item);
+  const included = student || item.included;
+  const free = item.access_type === 'public';
+  const locked = item.access_type === 'student' && !included;
+  const signIn = '/login/?next=' + encodeURIComponent(libraryUrl(publicLibrary + 'detail/', 1, undefined, item.id));
+  const [notice, setNotice] = useState('');
+  async function download(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    const data = event ? new FormData(event.currentTarget) : null;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const file = await api.request<Blob>(`/resources/${item.id}/download/`, {
+        method: 'POST', responseType: 'blob', body: JSON.stringify({
+          source: student ? 'portal' : 'library',
+          ...(data && { full_name: data.get('full_name'), email: data.get('email'), marketing_opt_in: data.has('marketing_opt_in') }),
+        }),
+      });
+      saveLibraryFile(file, item.file_name || 'resource');
+      setNotice('Your download has started.');
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : 'Could not download the resource.');
+    } finally { setBusy(false); }
+  }
   async function open() {
     setBusy(true);
     setError('');
@@ -145,39 +176,55 @@ function ResourceDetails({ item, student }: { item: Resource; student: boolean }
       <p className="max-w-prose whitespace-pre-wrap break-words leading-relaxed">{item.description}</p>
       {item.course_titles.length > 0 && <p className="break-words text-sm text-(--workspace-muted)">Included with {item.course_titles.join(', ')}</p>}
       {item.preview_video && <ResourceVideo id={item.preview_video} title="Watch preview" />}
-      <section aria-label={student ? 'Resource access' : 'Buy resource'} className={`${styles.panel} ${styles.stack} w-full max-w-lg`}>
-        <h2 className="text-lg font-bold">{student ? 'Open this resource' : 'Buy this resource'}</h2>
-        {student ? <>
-          <p className={styles.muted}>Included with your course.</p>
-          {delivery ? <>
-            <ResourceDelivery item={delivery} />
-            {delivery.download_url && <Action className="justify-self-start" loading={busy} onClick={() => void open()}>Refresh download link</Action>}
-          </> : <Action intent="primary" loading={busy} onClick={() => void open()}>Open resource</Action>}
+      <section aria-label="Resource access" className={`${styles.panel} ${styles.stack} w-full max-w-lg`}>
+        <h2 className="text-lg font-bold">{locked ? 'Student-exclusive resource' : free ? 'Free resource' : included ? 'Open this resource' : 'Buy this resource'}</h2>
+        {locked ? <>
+          <p className={styles.muted}>Available during an active paid programme linked to this resource.</p>
+          {!user && <Link className={linkClass} href={signIn}>Sign in to check your access</Link>}
+        </> : free || included ? <>
+          {included && <p className={styles.muted}>Included with your programme.</p>}
+          {item.kind === 'video' ? (delivery ? <ResourceDelivery item={delivery} />
+            : <Action intent="primary" loading={busy} onClick={() => void open()}>Open resource</Action>)
+            : isLoading && !student ? <p role="status">Checking your account…</p>
+            : user || student ? <Action intent="primary" loading={busy} onClick={() => void download()} leftIcon={<Download className="size-4" />}>Download resource</Action>
+            : <form onSubmit={event => void download(event)} className={styles.stack}>
+              <Link className={linkClass} href={signIn}>Sign in with an existing account</Link>
+              <Field label="Full name"><input name="full_name" autoComplete="name" required maxLength={150} disabled={busy} /></Field>
+              <Field label="Email address"><input name="email" type="email" autoComplete="email" required maxLength={254} disabled={busy} /></Field>
+              <p className={styles.muted}>We use these details to record your download and send a confirmation. <Link className="underline" href="/privacy/">Privacy policy</Link></p>
+              <label className="flex items-start gap-2 text-sm">
+                <input name="marketing_opt_in" type="checkbox" disabled={busy} />
+                <span>Email me about VaceUp resources, courses, and events. I can unsubscribe at any time.</span>
+              </label>
+              <Action intent="primary" loading={busy} type="submit">Download free resource</Action>
+            </form>}
         </> : <form onSubmit={event => void buy(event)} className={styles.stack}>
           <Field label="Email for your receipt"><input name="email" type="email" defaultValue={user?.email} required maxLength={254} autoComplete="email" disabled={busy} /></Field>
           <Action intent="primary" loading={busy} type="submit">Pay {amount} with Paystack</Action>
         </form>}
-        <Feedback error={error} />
+        <Feedback error={error} message={notice} />
       </section>
     </div>
   </article>;
 }
 
-function usePublicResources<T>(path: string | null) {
+function usePublicResources<T>(path: string | null, authenticated = false) {
+  const { user } = useAuth();
+  const userId = authenticated ? user?.id : undefined;
   const [result, setResult] = useState<{ path: string; data?: T; error?: string }>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
     setResult(undefined);
-    api.request<T>(path, { signal: controller.signal }, false).then(data => {
+    api.request<T>(path, { signal: controller.signal }, authenticated).then(data => {
       if (!controller.signal.aborted) setResult({ path, data });
     }).catch(failure => {
       if (!controller.signal.aborted) setResult({ path, error: failure instanceof ApiError && failure.status === 404
         ? 'This resource is no longer available.' : 'The library is temporarily unavailable.' });
     });
     return () => controller.abort();
-  }, [path, attempt]);
+  }, [path, attempt, authenticated, userId]);
   return { ...(result?.path === path ? result : undefined), retry: () => setAttempt(value => value + 1) };
 }
 
@@ -188,18 +235,36 @@ function useLibraryLocation() {
   const course = params.get('course') ?? '';
   const identifier = /^[1-9][0-9]{0,9}$/;
   return { page: identifier.test(page) ? Number(page) : 1, id: identifier.test(id) ? Number(id) : null,
-    course: identifier.test(course) ? course : undefined };
+    course: identifier.test(course) ? course : undefined,
+    filters: { q: (params.get('q') || '').slice(0, 120), category: params.get('category') || '' } };
 }
 
 function PublicCatalog() {
-  const { page } = useLibraryLocation();
-  const { data, error, retry } = usePublicResources<WorkspacePage<Resource>>(`/resources/?page=${page}`);
+  const { page, filters } = useLibraryLocation();
+  const router = useRouter();
+  const endpoint = libraryUrl('/resources/', page, undefined, undefined, filters);
+  const { data, error, retry } = usePublicResources<WorkspacePage<Resource>>(endpoint);
+  function filter(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    router.push(libraryUrl(publicLibrary, 1, undefined, undefined, {
+      q: String(form.get('q') || '').trim(), category: String(form.get('category') || ''),
+    }));
+  }
   return <>
+    <form aria-label="Filter Library resources" onSubmit={filter} className={`${styles.panel} grid items-end gap-4 md:grid-cols-[1fr_1fr_auto]`} key={endpoint}>
+      <Field label="Search resources"><input name="q" type="search" maxLength={120} defaultValue={filters.q} placeholder="Title or keyword" /></Field>
+      <Field label="Category"><select name="category" defaultValue={filters.category}>
+        <option value="">All categories</option>
+        {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select></Field>
+      <Action type="submit" intent="primary">Search</Action>
+    </form>
     {error && <><Feedback error={error} /><Action onClick={retry}>Try again</Action></>}
     {!data && !error && <LibraryLoading />}
-    {data && (data.results.length ? <ResourceCards items={data.results} page={page} />
-      : <p>Resources will appear here when the academy publishes them.</p>)}
-    {(data || page > 1) && <PageButtons path={publicLibrary} page={page} next={!!data?.next} />}
+    {data && (data.results.length ? <ResourceCards items={data.results} page={page} filters={filters} />
+      : <p>{filters.q || filters.category ? 'No resources match these filters.' : 'Resources will appear here when the academy publishes them.'}{(filters.q || filters.category) && <> <Link className="underline" href={publicLibrary}>Clear filters</Link></>}</p>)}
+    {(data || page > 1) && <PageButtons path={publicLibrary} page={page} next={!!data?.next} filters={filters} />}
   </>;
 }
 
@@ -218,12 +283,12 @@ export function PublicLibrary() {
   </div>;
 }
 
-function PageButtons({ path, page, next, course }: { path: string; page: number; next: boolean; course?: string }) {
+function PageButtons({ path, page, next, course, filters }: { path: string; page: number; next: boolean; course?: string; filters?: LibraryFilters }) {
   if (page === 1 && !next) return null;
   return <nav aria-label="Resource pages" className="flex flex-wrap items-center gap-3">
-    {page > 1 && <Link className={linkClass} href={libraryUrl(path, page - 1, course)}>Previous page</Link>}
+    {page > 1 && <Link className={linkClass} href={libraryUrl(path, page - 1, course, undefined, filters)}>Previous page</Link>}
     <span>Page {page}</span>
-    {next && <Link className={linkClass} href={libraryUrl(path, page + 1, course)}>Next page</Link>}
+    {next && <Link className={linkClass} href={libraryUrl(path, page + 1, course, undefined, filters)}>Next page</Link>}
   </nav>;
 }
 
@@ -246,10 +311,10 @@ function LibraryLoading() { return <p role="status">Loading resources…</p>; }
 export function StudentLibrary() { return <Suspense fallback={<LibraryLoading />}><StudentCatalog /></Suspense>; }
 
 function PublicDetails() {
-  const { id, page } = useLibraryLocation();
-  const { data, error, retry } = usePublicResources<Resource>(id ? `/resources/${id}/` : null);
+  const { id, page, filters } = useLibraryLocation();
+  const { data, error, retry } = usePublicResources<Resource>(id ? `/resources/${id}/` : null, true);
   return <div className="mx-auto grid max-w-6xl gap-6 px-5 py-8 text-ink sm:px-8 sm:py-12">
-    <BackToLibrary href={libraryUrl(publicLibrary, page)} />
+    <BackToLibrary href={libraryUrl(publicLibrary, page, undefined, undefined, filters)} />
     {!id && <Feedback error="Choose a resource from the Library." />}
     {id && !data && !error && <LibraryLoading />}
     {error && <><Feedback error={error} /><Action onClick={retry}>Try again</Action></>}
@@ -282,6 +347,21 @@ export function GuestReceipt() {
   const [status, setStatus] = useState('Checking with Paystack…');
   const [reference, setReference] = useState('');
   const [checking, setChecking] = useState(true);
+  const [proof, setProof] = useState<{ reference: string; access_key: string }>();
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+  async function downloadPurchase() {
+    setDownloading(true);
+    setDownloadError('');
+    try {
+      const file = await api.request<Blob>('/resource-orders/download/', {
+        method: 'POST', body: JSON.stringify(proof), responseType: 'blob',
+      });
+      saveLibraryFile(file, info?.file_name || 'resource');
+    } catch (failure) {
+      setDownloadError(failure instanceof Error ? failure.message : 'Could not download the resource.');
+    } finally { setDownloading(false); }
+  }
   useEffect(() => {
     const location = new URL(window.location.href);
     const ref = location.searchParams.get('reference') || location.searchParams.get('trxref') || '';
@@ -307,7 +387,10 @@ export function GuestReceipt() {
     }, false).then(result => {
       if (controller.signal.aborted) return;
       setStatus(result.status === 'success' ? 'Payment confirmed.' : 'Your payment is still processing. Check again shortly.');
-      if (result.status === 'success') setInfo(result);
+      if (result.status === 'success') {
+        setInfo(result);
+        setProof({ reference: ref, access_key: accessKey });
+      }
     }).catch(() => {
       if (!controller.signal.aborted) setStatus('We could not confirm the payment yet. If you were debited, share the reference with support.');
     }).finally(() => { if (!controller.signal.aborted) setChecking(false); });
@@ -317,7 +400,11 @@ export function GuestReceipt() {
     <h1 className="text-3xl font-bold">{info?.title || 'Resource receipt'}</h1>
     <p role="status">{status}</p>
     {reference && <p className="break-all text-sm text-content-secondary">Reference: {reference}</p>}
-    {info ? <ResourceDelivery item={info} /> : <Action loading={checking} onClick={() => setAttempt(value => value + 1)}>Check payment again</Action>}
+    {info ? <>
+      <ResourceDelivery item={info} />
+      {info.file_name && <Action intent="primary" loading={downloading} onClick={() => void downloadPurchase()}>Download {info.file_name}</Action>}
+      <Feedback error={downloadError} />
+    </> : <Action loading={checking} onClick={() => setAttempt(value => value + 1)}>Check payment again</Action>}
     <div className="flex flex-wrap gap-4"><Link className={styles.action} href="/resources/">Library</Link><Link className={styles.action} href="/contact/">Contact support</Link></div>
   </main>;
 }

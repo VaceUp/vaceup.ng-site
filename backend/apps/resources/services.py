@@ -1,4 +1,6 @@
 import logging
+from calendar import monthrange
+from datetime import timedelta
 from urllib.parse import urlsplit
 
 from django.conf import settings
@@ -8,8 +10,8 @@ from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
 from apps.core.exceptions import PaymentFailed, PaymentProviderUnavailable
-from apps.courses.models import Course
-from apps.liveclasses.services import course_access_is_current
+from apps.enrollment.models import Enrollment
+from apps.payments.models import Payment
 from apps.payments.gateway import get_gateway
 from apps.payments.services import payment_verification_mismatch
 from apps.resources.models import ResourceOrder
@@ -18,13 +20,59 @@ logger = logging.getLogger(__name__)
 OPEN_STATUSES = {"pending", "ongoing", "processing", "queued"}
 
 
+def add_months(day, months):
+    year, month = divmod(day.year * 12 + day.month - 1 + months, 12)
+    month += 1
+    return day.replace(year=year, month=month, day=min(day.day, monthrange(year, month)[1]))
+
+
+def library_window(enrollment):
+    start = enrollment.library_access_starts_on
+    end = enrollment.library_access_ends_on
+    if start and end:
+        return start, end
+    if enrollment.intake:
+        return enrollment.intake.starts_on, enrollment.intake.ends_on
+    if enrollment.course.duration_months:
+        start = timezone.localtime(enrollment.enrolled_at).date()
+        return start, add_months(start, enrollment.course.duration_months) - timedelta(days=1)
+    return None, None
+
+
 def eligible_course_ids(user, courses=None):
     if not user or not user.is_authenticated or not user.is_active or not user.is_student:
-        return []
-    if courses is None:
-        courses = Course.objects.all()
-    enrolled = courses.filter(enrollments__student=user, enrollments__status__in=("active", "completed")).distinct()
-    return [course.pk for course in enrolled if course_access_is_current(user=user, course=course)]
+        return set()
+    today = timezone.localdate()
+    enrollments = Enrollment.objects.filter(student=user, status=Enrollment.Status.ACTIVE, completed_at__isnull=True)
+    if courses is not None:
+        enrollments = enrollments.filter(course__in=courses)
+    current = []
+    for enrollment in enrollments.select_related("intake", "course"):
+        start, end = library_window(enrollment)
+        if start and end and start <= today <= end:
+            current.append((enrollment, start, end))
+    if not current:
+        return set()
+
+    payments_by_programme = {}
+    successful = (Payment.objects.filter(student=user, status=Payment.Status.SUCCESS, amount__gt=0)
+                  .prefetch_related("items"))
+    for payment in successful:
+        items = list(payment.items.all())
+        course_ids = [item.course_id for item in items if item.amount > 0] if items else [payment.course_id]
+        for course_id in course_ids:
+            key = (course_id, payment.intake_id)
+            payments_by_programme.setdefault(key, set()).add((payment.installment_total, payment.installment_number))
+
+    eligible = set()
+    for enrollment, start, end in current:
+        installments = payments_by_programme.get((enrollment.course_id, enrollment.intake_id), set())
+        final_month = max(start, add_months(end + timedelta(days=1), -1))
+        if (1, 1) in installments or (
+            (2, 1) in installments and ((2, 2) in installments or today < final_month)
+        ):
+            eligible.add(enrollment.course_id)
+    return eligible
 
 
 def included_for(user, resource):

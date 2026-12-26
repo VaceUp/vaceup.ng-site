@@ -3,6 +3,7 @@ import hmac
 import json
 import tempfile
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
@@ -13,13 +14,18 @@ from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.files.storage import FileSystemStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.utils import timezone
+from botocore.exceptions import ClientError
 from PIL import Image
 from rest_framework.test import APITestCase
 
 from apps.courses.models import Category, Course
 from apps.core.exceptions import PaymentProviderUnavailable
 from apps.enrollment.models import Enrollment
-from apps.resources.models import Resource, ResourceOrder
+from apps.marketing.models import EmailSuppression
+from apps.payments.models import Payment
+from apps.resources.models import Resource, ResourceDownload, ResourceOrder
+from apps.website.models import AcademyIntake
 
 
 class ResourceTests(APITestCase):
@@ -33,6 +39,7 @@ class ResourceTests(APITestCase):
         category = Category.objects.create(name="Spreadsheets")
         cls.course = Course.objects.create(title="Excel", category=category, instructor=tutor, is_published=True)
         cls.enrollment = Enrollment.objects.create(course=cls.course, student=cls.student)
+        Payment.objects.create(student=cls.student, course=cls.course, amount=1000, status=Payment.Status.SUCCESS)
         cls.resource = Resource.objects.create(title="Inventory project", kind="video", price=Decimal("5000.00"),
                                                preview_video="AbcDEfG1234", full_video="XyZ12345678",
                                                description="Practise an inventory workflow", instructions="Use the sample inventory.",
@@ -123,10 +130,10 @@ class ResourceTests(APITestCase):
         self.assertEqual(storage.return_value.upload_fileobj.call_args.kwargs["ExtraArgs"]["ContentType"], "application/octet-stream")
         self.assertEqual(self.client.patch(path, {"is_published": True}, format="json").status_code, 200)
         self.client.force_authenticate(self.student)
-        with patch("apps.resources.api.storage.presigned_download_url", return_value="https://storage.example/signed") as sign:
-            response = self.client.post(f"/api/v1/resources/{draft.data['id']}/access/")
+        response = self.client.post(f"/api/v1/resources/{draft.data['id']}/access/")
         self.assertEqual(response.data["file_name"], "notes.pdf")
-        self.assertTrue(sign.call_args.args[0].startswith("private/resources/"))
+        self.assertNotIn("download_url", response.data)
+        self.assertFalse(ResourceDownload.objects.exists())
 
     def test_admin_cannot_publish_preview_using_the_full_video(self):
         self.client.force_authenticate(self.admin)
@@ -178,3 +185,142 @@ class ResourceTests(APITestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertIn(f"#access={access_key}", mail.outbox[0].body)
         self.assertFalse(Enrollment.objects.filter(student__email=data["email"]).exists())
+
+
+    def make_file(self, access_type, **changes):
+        resource = Resource.objects.create(**{
+            "title": "Spreadsheet reference", "description": "A practice sheet", "kind": Resource.Kind.FILE,
+            "access_type": access_type, "price": 100 if access_type == Resource.Access.PAID else 0,
+            "category": Resource.Category.DATA, "keywords": "pivots formulas", "file_name": "notes.pdf",
+            "file_key": "private/resources/notes.pdf", "is_published": True, **changes,
+        })
+        resource.courses.add(self.course)
+        return resource
+
+    def test_search_category_and_existing_resources(self):
+        item = self.make_file(Resource.Access.PUBLIC)
+        endpoint = "/api/v1/resources/"
+        rows = self.client.get(endpoint, {"category": "data-analytics", "q": "spreadsheet pivots"}).data["results"]
+        self.assertEqual([row["id"] for row in rows], [item.pk])
+        self.assertEqual(rows[0]["download_count"], 0)
+        self.assertEqual(self.client.get(endpoint, {"category": "web-development", "q": "pivots"}).data["count"], 0)
+        self.assertEqual(self.client.get(endpoint, {"category": "other"}).data["count"], 1)
+
+    def test_create_free_and_validate_paid_price(self):
+        self.client.force_authenticate(self.admin)
+        endpoint = "/api/v1/admin/resources/"
+        payload = {"title": "Guide", "kind": "file", "description": "A practical guide"}
+        for access in (Resource.Access.STUDENT, Resource.Access.PUBLIC):
+            for price in ({}, {"price": "0"}, {"price": None}):
+                result = self.client.post(endpoint, {**payload, "access_type": access, **price}, format="json")
+                self.assertEqual(result.status_code, 201, result.data)
+                self.assertEqual(Decimal(result.data["price"]), Decimal(0))
+        self.assertEqual(self.client.post(endpoint, {**payload, "access_type": "paid", "price": 0}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(endpoint, {**payload, "access_type": "public", "price": 1}, format="json").status_code, 400)
+        invalid_video = {**payload, "access_type": "student", "kind": "video", "full_video": "XyZ12345678",
+                         "courses": [self.course.pk], "is_published": True}
+        self.assertEqual(self.client.post(endpoint, invalid_video, format="json").status_code, 400)
+
+    @patch("apps.resources.api.storage._client")
+    def test_free_downloads_record_source_identity_and_consent(self, client):
+        item = self.make_file(Resource.Access.PUBLIC)
+        path = f"/api/v1/resources/{item.pk}"
+        guest = {"full_name": "=Visitor", "email": "Reader@example.test", "marketing_opt_in": True}
+        self.assertEqual(self.client.post(f"{path}/download/", {}, format="json").status_code, 400)
+        self.assertEqual(self.client.post(f"{path}/access/").status_code, 200)
+        client.return_value.get_object.side_effect = ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+        self.assertEqual(self.client.post(f"{path}/download/", guest, format="json").status_code, 503)
+        self.assertFalse(ResourceDownload.objects.exists())
+        client.return_value.get_object.side_effect = None
+        client.return_value.get_object.return_value = {"Body": BytesIO(b"")}
+        self.assertEqual(self.client.post(f"{path}/download/", guest, format="json").status_code, 503)
+        self.assertFalse(ResourceDownload.objects.exists())
+        client.return_value.get_object.side_effect = lambda **kwargs: {"Body": BytesIO(b"PDF")}
+        response = self.client.post(f"{path}/download/", guest, format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(b"".join(response.streaming_content), b"PDF")
+        self.assertEqual(len(mail.outbox), 1)
+        self.client.force_authenticate(self.student)
+        for source in ("library", "portal"):
+            response = self.client.post(f"{path}/download/", {"source": source}, format="json")
+            self.assertEqual(response.status_code, 200)
+            response.close()
+        self.assertEqual(ResourceDownload.objects.filter(email=self.student.email, group="student").count(), 2)
+        self.assertEqual(self.client.get(f"{path}/").data["download_count"], 3)
+        export = "/api/v1/admin/resource-downloads/export/"
+        self.assertEqual(self.client.get(export).status_code, 403)
+        self.client.force_authenticate(self.admin)
+        summary = self.client.get(f"/api/v1/admin/resources/{item.pk}/").data
+        self.assertEqual((summary["download_count"], summary["visitor_downloads"], summary["student_downloads"]), (3, 1, 2))
+        csv_result = self.client.get(export, {"opted_in": "true"})
+        self.assertIn(b"'=Visitor", csv_result.content)
+        self.assertNotIn(self.student.email.encode(), csv_result.content)
+        EmailSuppression.objects.create(email="reader@example.test", reason="unsubscribed")
+        self.assertNotIn(b"reader@example.test", self.client.get(export, {"opted_in": "true"}).content)
+
+    @patch("apps.resources.api.send_mail", side_effect=TimeoutError)
+    @patch("apps.resources.api.storage._client")
+    def test_mail_outage_does_not_block_a_free_download(self, client, mail_sender):
+        item = self.make_file(Resource.Access.PUBLIC)
+        client.return_value.get_object.return_value = {"Body": BytesIO(b"PDF")}
+        download = self.client.post(f"/api/v1/resources/{item.pk}/download/",
+                                    {"full_name": "Reader", "email": "reader@example.test"}, format="json")
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(b"".join(download.streaming_content), b"PDF")
+        self.assertFalse(ResourceDownload.objects.get().marketing_opt_in)
+        mail_sender.assert_called_once()
+
+    @patch("apps.resources.api.storage._client")
+    def test_student_access_uses_payment_and_the_specific_intake_window(self, client):
+        client.return_value.get_object.side_effect = lambda **kwargs: {"Body": BytesIO(b"PDF")}
+        item = self.make_file(Resource.Access.STUDENT)
+        path = f"/api/v1/resources/{item.pk}"
+        download = f"{path}/download/"
+        self.assertEqual(self.client.post(download).status_code, 403)
+        self.client.force_authenticate(self.student)
+        self.enrollment.delete()
+        day = timezone.localdate()
+        future = AcademyIntake.objects.create(title="Future", starts_on=day + timedelta(days=1),
+                                             ends_on=day + timedelta(days=80))
+        expired = AcademyIntake.objects.create(title="Expired", starts_on=day - timedelta(days=90),
+                                              ends_on=day - timedelta(days=1))
+        ongoing = AcademyIntake.objects.create(title="Now", starts_on=day - timedelta(days=5),
+                                              ends_on=day + timedelta(days=80))
+        for intake in (future, expired):
+            Enrollment.objects.create(student=self.student, course=self.course, intake=intake)
+            Payment.objects.create(student=self.student, course=self.course, intake=intake, amount=100, status=Payment.Status.SUCCESS)
+        self.assertEqual(self.client.post(download).status_code, 403)
+        current = Enrollment.objects.create(student=self.student, course=self.course, intake=ongoing)
+        self.assertEqual(self.client.post(download).status_code, 403)
+        payment = Payment.objects.create(student=self.student, course=self.course, intake=ongoing, amount=100,
+                                         status=Payment.Status.SUCCESS, installment_number=1, installment_total=2)
+        self.assertEqual(self.client.post(download).status_code, 200)
+        ongoing.ends_on = day + timedelta(days=4)
+        ongoing.save()
+        self.assertEqual(self.client.post(download).status_code, 403)
+        payment.pk = None
+        payment.reference = "vaceup_final_library_test"
+        payment.installment_number = 2
+        payment.save()
+        self.assertEqual(self.client.post(download).status_code, 200)
+        current.status = Enrollment.Status.COMPLETED
+        current.save()
+        self.assertEqual(self.client.post(download).status_code, 403)
+        self.assertEqual(ResourceDownload.objects.count(), 2)
+
+    @patch("apps.resources.api.storage._client")
+    def test_paid_receipt_counts_only_a_verified_file_request(self, client):
+        item = self.make_file(Resource.Access.PAID)
+        order = ResourceOrder.objects.create(resource=item, email="reader@example.test", access_key=uuid.uuid4(),
+                                             amount=item.price, currency="NGN")
+        proof = {"reference": order.reference, "access_key": str(order.access_key)}
+        path = "/api/v1/resource-orders/download/"
+        self.assertEqual(self.client.post(path, proof, format="json").status_code, 404)
+        order.mark_paid()
+        self.assertEqual(self.client.post("/api/v1/resource-orders/verify/", proof, format="json").status_code, 200)
+        self.assertFalse(ResourceDownload.objects.exists())
+        client.return_value.get_object.return_value = {"Body": BytesIO(b"PDF")}
+        response = self.client.post(path, proof, format="json")
+        self.assertEqual(response.status_code, 200)
+        response.close()
+        self.assertEqual(ResourceDownload.objects.get().source, "receipt")

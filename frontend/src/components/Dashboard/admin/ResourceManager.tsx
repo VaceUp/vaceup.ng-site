@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { api } from '@/lib/api';
+import { accessTypes, categories, saveLibraryFile, type LibraryAccess } from '@/lib/library';
 import { failureMessage } from '@/lib/course-management';
 import { useWorkspaceResource } from '@/lib/use-workspace-resource';
 import type { WorkspaceCourse, WorkspacePage } from '@/lib/workspace-api';
@@ -14,6 +15,8 @@ import {
 
 interface ManagedResource {
   id: number; title: string; kind: 'file' | 'video'; description: string; instructions: string;
+  access_type: LibraryAccess; category: keyof typeof categories; keywords: string;
+  download_count: number; visitor_downloads: number; student_downloads: number;
   summary?: string; cover_url?: string | null;
   price: string; courses: number[]; preview_video: string; full_video: string; file_name: string; is_published: boolean;
 }
@@ -22,7 +25,7 @@ export default function ResourceManager() {
   const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<ManagedResource | 'new' | null>(null);
   const list = useWorkspaceResource<WorkspacePage<ManagedResource>>(`/admin/resources/?page=${page}`);
-  return <AdminSection title="Library catalogue" description="Manage covers, details, and access for each resource."
+  return <div className={adminStyles.stack}><AdminSection title="Library catalogue" description="Manage covers, details, and access for each resource."
     actions={<><LinkAction href="/resources/">View public Library</LinkAction><Action intent="primary" onClick={() => setEditing('new')}>Add resource</Action></>}>
     {editing && <Editor key={editing === 'new' ? 'new' : editing.id} initial={editing === 'new' ? undefined : editing}
       close={() => setEditing(null)} onSaved={list.refresh} />}
@@ -30,7 +33,10 @@ export default function ResourceManager() {
     {list.data && (list.data.results.length ? <AdminList label="Library resources">
       {list.data.results.map(item => <AdminRow key={item.id} title={item.title} thumbnail={item.cover_url || undefined}
         placeholder="bi-book" meta={`${item.kind === 'file' ? 'Download' : 'Video course'} · ${item.courses.length} linked ${item.courses.length === 1 ? 'course' : 'courses'}`}
-        description={item.summary || item.description} badges={<Pill tone={item.is_published ? 'live' : 'draft'}>{item.is_published ? 'Published' : 'Draft'}</Pill>}
+        description={<>
+          {categories[item.category]} / {accessTypes[item.access_type]}<br />
+          {item.download_count ?? 0} total downloads / {item.visitor_downloads ?? 0} visitor / {item.student_downloads ?? 0} student
+        </>} badges={<Pill tone={item.is_published ? 'live' : 'draft'}>{item.is_published ? 'Published' : 'Draft'}</Pill>}
         actions={<>
           {item.is_published && <LinkAction href={`/resources/detail/?id=${item.id}`} external>View on site</LinkAction>}
           <Action onClick={() => setEditing(item)} aria-label={`Edit ${item.title}`}>Edit</Action>
@@ -38,12 +44,13 @@ export default function ResourceManager() {
     </AdminList> : <EmptyState icon="bi-book" title="The library is empty" description="Add a download or video course to start your catalogue." />)}
     {list.data && <Pager label="Library resources" page={page} count={list.data.count} hasNext={!!list.data.next}
       busy={list.loading} onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />}
-  </AdminSection>;
+  </AdminSection><DownloadLog /></div>;
 }
 
 function Editor({ initial, close, onSaved }: { initial?: ManagedResource; close: () => void; onSaved: () => void }) {
   const toast = useToast();
   const [saved, setSaved] = useState(initial);
+  const [access, setAccess] = useState<LibraryAccess>(initial?.access_type ?? 'paid');
   const [kind, setKind] = useState(initial?.kind ?? 'file');
   const [selected, setSelected] = useState<number[]>(initial?.courses ?? []);
   const [cover, setCover] = useState<File | null>(null);
@@ -69,7 +76,8 @@ function Editor({ initial, close, onSaved }: { initial?: ManagedResource; close:
     const payload = {
       title: String(values.get('title') ?? ''), kind, summary: String(values.get('summary') ?? ''),
       description: String(values.get('description') ?? ''), instructions: String(values.get('instructions') ?? ''),
-      price: String(values.get('price') ?? ''), preview_video: String(values.get('preview') ?? ''),
+      access_type: access, category: String(values.get('category') || 'other'), keywords: String(values.get('keywords') || ''),
+      price: access === 'paid' ? String(values.get('price') || '') : '0', preview_video: String(values.get('preview') ?? ''),
       full_video: String(values.get('full') ?? ''), is_published: published && (!uploading || !!saved?.file_name),
     };
     if (cover && cover.size > 5 * 1024 * 1024) {
@@ -129,6 +137,14 @@ function Editor({ initial, close, onSaved }: { initial?: ManagedResource; close:
           <Field label="Title" required><TextInput name="title" defaultValue={initial?.title} maxLength={200} required /></Field>
           <FileField name="cover" label="Cover image" hint="JPG, PNG or WebP up to 5 MB. The whole cover will be visible."
             accept="image/jpeg,image/png,image/webp" currentUrl={saved?.cover_url || undefined} file={cover} onFile={setCover} />
+          <FormGrid>
+            <Field label="Category"><select name="category" className={controlClass} defaultValue={initial?.category ?? 'other'}>
+              {Object.entries(categories).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select></Field>
+            <Field label="Search keywords" hint="Add terms readers might use to find this resource.">
+              <TextInput name="keywords" maxLength={300} defaultValue={initial?.keywords} />
+            </Field>
+          </FormGrid>
           <Field label="Card summary" optional hint="Up to 240 characters. If blank, the card uses the start of the description.">
             <textarea name="summary" className={controlClass} defaultValue={initial?.summary} maxLength={240} rows={2} />
           </Field>
@@ -140,7 +156,14 @@ function Editor({ initial, close, onSaved }: { initial?: ManagedResource; close:
         <FormGroup title="Content and access">
           <FormGrid>
             <Field label="Format"><select className={controlClass} value={kind} onChange={event => setKind(event.target.value as ManagedResource['kind'])}><option value="file">Download</option><option value="video">Video course</option></select></Field>
-            <Field label="Visitor price (NGN)" required><TextInput name="price" type="number" min="1" step="0.01" defaultValue={initial?.price} required /></Field>
+            <Field label="Access type">
+              <select className={controlClass} value={access} onChange={event => setAccess(event.target.value as LibraryAccess)}>
+                {Object.entries(accessTypes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </Field>
+            {access === 'paid' && <Field label="Visitor price (NGN)" required>
+              <TextInput name="price" type="number" min="0.01" step="0.01" defaultValue={Number(initial?.price) > 0 ? initial?.price : undefined} required />
+            </Field>}
           </FormGrid>
           {kind === 'video' ? <Field label="Full YouTube video" hint="Use an unlisted video and a separate clip for the public preview.">
             <TextInput name="full" defaultValue={initial?.full_video} placeholder="https://youtu.be/…" />
@@ -150,6 +173,7 @@ function Editor({ initial, close, onSaved }: { initial?: ManagedResource; close:
           <Field label="Instructions for people with access" optional>
             <textarea name="instructions" className={controlClass} defaultValue={initial?.instructions} maxLength={10000} rows={3} />
           </Field>
+          {access === 'student' && <p className={adminStyles.hint}>Publish a private file and link the qualifying courses. Access ends when the paid programme ends or is completed.</p>}
           <fieldset className={adminStyles.group}>
             <legend className={adminStyles.groupLabel}>Included with these courses</legend>
             <p className={adminStyles.hint}>{selected.length} selected. Eligible students in these courses get the resource at no extra cost.</p>
@@ -169,4 +193,43 @@ function Editor({ initial, close, onSaved }: { initial?: ManagedResource; close:
       </fieldset>
     </form>
   </Drawer>;
+}
+
+
+interface DownloadRecord {
+  id: number; resource_title: string; full_name: string; email: string;
+  group: 'visitor' | 'student'; source: 'library' | 'portal' | 'receipt'; started_at: string; marketing_opt_in: boolean;
+}
+
+function DownloadLog() {
+  const [page, setPage] = useState(1);
+  const [onlyOptedIn, setOnlyOptedIn] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState('');
+  const filter = onlyOptedIn ? 'opted_in=true' : 'opted_in=false';
+  const list = useWorkspaceResource<WorkspacePage<DownloadRecord>>(`/admin/resource-downloads/?page=${page}&${filter}`);
+  async function exportRecords() {
+    setExporting(true);
+    setError('');
+    try {
+      const file = await api.request<Blob>(`/admin/resource-downloads/export/?${filter}`, { responseType: 'blob' });
+      saveLibraryFile(file, onlyOptedIn ? 'library-marketing-opt-ins.csv' : 'library-downloads.csv');
+    } catch (failure) { setError(failureMessage(failure)); }
+    finally { setExporting(false); }
+  }
+  return <AdminSection title="Download activity" description="Downloads started from the public Library, student portal and purchase receipts."
+    actions={<Action loading={exporting} onClick={() => void exportRecords()}>Export CSV</Action>}>
+    <CheckRow label="Marketing opt-ins only" hint="Excludes addresses on the existing suppression list or opted out of marketing."
+      checked={onlyOptedIn} onChange={event => { setPage(1); setOnlyOptedIn(event.target.checked); }} />
+    {error && <StatusNote tone="error">{error}</StatusNote>}
+    <WorkspaceFeedback {...list} hasData={!!list.data} onRetry={list.refresh} />
+    {list.data && (list.data.results.length ? <AdminList label="Download records">
+      {list.data.results.map(row => <AdminRow key={row.id} title={row.resource_title}
+        description={row.full_name ? `${row.full_name} · ${row.email}` : row.email}
+        meta={`${new Date(row.started_at).toLocaleString()} / ${row.group === 'student' ? 'Student' : 'Visitor'} / ${row.source === 'portal' ? 'Student portal' : row.source === 'receipt' ? 'Purchase receipt' : 'Public Library'}`}
+        badges={row.marketing_opt_in && <Pill tone="live">Marketing opt-in</Pill>} />)}
+    </AdminList> : <EmptyState title="No downloads in this view" description="Download records appear here after a reader starts a file download." />)}
+    {list.data && <Pager label="Downloads" page={page} count={list.data.count} hasNext={!!list.data.next}
+      busy={list.loading} onPrev={() => setPage(page - 1)} onNext={() => setPage(page + 1)} />}
+  </AdminSection>;
 }

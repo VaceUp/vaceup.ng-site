@@ -2,6 +2,7 @@
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
@@ -45,6 +46,8 @@ class Enrollment(TimeStampedModel):
         max_digits=5, decimal_places=2, default=Decimal("0.00")
     )
     enrolled_at = models.DateTimeField(default=timezone.now)
+    library_access_starts_on = models.DateField(null=True, blank=True)
+    library_access_ends_on = models.DateField(null=True, blank=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     # Claim stamp for the weekly progress-reminder command; also throttles it.
     last_progress_reminder_at = models.DateTimeField(null=True, blank=True)
@@ -58,6 +61,12 @@ class Enrollment(TimeStampedModel):
             models.Index(fields=["student", "status"]),
             models.Index(fields=["course", "status"]),
         ]
+
+    def clean(self):
+        super().clean()
+        start, end = self.library_access_starts_on, self.library_access_ends_on
+        if bool(start) != bool(end) or (start and end and end < start):
+            raise ValidationError({"library_access_ends_on": "Enter both Library dates, with the end on or after the start."})
 
     def __str__(self):
         return f"{self.student} -> {self.course} ({self.progress_percent}%)"

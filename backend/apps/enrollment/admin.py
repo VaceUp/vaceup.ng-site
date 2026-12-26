@@ -13,7 +13,7 @@ class LessonProgressInline(admin.TabularInline):
 @admin.register(Enrollment)
 class EnrollmentAdmin(admin.ModelAdmin):
     list_display = ("student", "course", "status", "progress_percent",
-                    "enrolled_at", "completed_at")
+                    "enrolled_at", "completed_at", "library_access_starts_on", "library_access_ends_on")
     list_filter = ("status",)
     search_fields = ("student__email", "course__title")
     autocomplete_fields = ("student", "course")
